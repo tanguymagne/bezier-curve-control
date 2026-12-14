@@ -1,0 +1,2 @@
+#!/bin/sh
+./build.sh && git add src/bundle.js
