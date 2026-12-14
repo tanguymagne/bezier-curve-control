@@ -3,22 +3,15 @@ import { Mode, state, getCursorStyle, ContinuityMode, CurvatureMethod } from "./
 import { ensureC1, ensureG1 } from "./ensureProperties.js";
 import { anchorInfo, anchorCount } from "./curvatureHandles.js";
 
-export const menuWidth = 0.2; // 20% width for sidebar
-
 const canvas = document.getElementById("mainCanvas") as HTMLCanvasElement;
-const divMenu = document.getElementById("rightMenu") as HTMLDivElement;
 
+// The layout is done in style.css: only match the drawing buffer to the
+// displayed size and to the screen resolution.
 function resizeCanvas() {
-    const docWidth = document.documentElement.clientWidth || window.innerWidth;
-    const docHeight = document.documentElement.clientHeight || window.innerHeight;
-
-    canvas.width = Math.floor((1 - menuWidth) * docWidth);
-    canvas.height = docHeight;
-    canvas.style.width = `${(1 - menuWidth) * 100}%`;
-    canvas.style.height = "100%";
-
-    divMenu.style.width = `${menuWidth * 100}%`;
-    divMenu.style.height = "100%";
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
 
     render();
 }
@@ -151,13 +144,16 @@ if (clearButton) {
 }
 
 const stepSizeSlider = document.getElementById("stepSizeSlider") as HTMLInputElement;
+const stepSizeValue = document.getElementById("stepSizeValue") as HTMLSpanElement;
 
 function modifyStepSizeSlider() {
     const newValue = parseFloat(stepSizeSlider.value);
     state.stepSize = newValue;
+    stepSizeValue.textContent = newValue.toFixed(4);
 }
 
 if (stepSizeSlider) {
+    modifyStepSizeSlider();
     stepSizeSlider.addEventListener('input', () => {
         modifyStepSizeSlider();
         render();
@@ -165,13 +161,16 @@ if (stepSizeSlider) {
 }
 
 const scaleSlider = document.getElementById("scaleSlider") as HTMLInputElement;
+const scaleValue = document.getElementById("scaleValue") as HTMLSpanElement;
 
 function modifyScaleSlider() {
     const newValue = parseFloat(scaleSlider.value);
     state.curvatureScale = newValue;
+    scaleValue.textContent = newValue.toString();
 }
 
 if (scaleSlider) {
+    modifyScaleSlider();
     scaleSlider.addEventListener('input', () => {
         modifyScaleSlider();
         render();
@@ -210,12 +209,12 @@ export function updateCurvatureLabel() {
     const info = j !== -1 ? anchorInfo(j) : null;
 
     if (!info) {
-        if (curvatureCurve) curvatureCurve.textContent = "- select a main point";
+        if (curvatureCurve) curvatureCurve.textContent = "Select a main point";
         if (curvatureValue) curvatureValue.textContent = "–";
         return;
     }
 
-    if (curvatureCurve) curvatureCurve.textContent = `point ${j}`;
+    if (curvatureCurve) curvatureCurve.textContent = `At point ${j}`;
     if (curvatureValue) curvatureValue.textContent = info.kappa.toFixed(4);
 }
 

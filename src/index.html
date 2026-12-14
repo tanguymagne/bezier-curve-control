@@ -1,309 +1,177 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-    <title>Curvature control of Bezier curves</title>
     <meta charset="utf-8">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        html,
-        body {
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            display: flex;
-            flex-direction: row-reverse;
-            font-family: sans-serif;
-        }
-
-        canvas {
-            display: block;
-            cursor: crosshair;
-        }
-
-        #rightMenu {
-            height: 100%;
-            padding: 15px 10px;
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-            background-color: #78736b;
-            color: white;
-        }
-
-        .control-group {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .menu-label {
-            font-size: 13px;
-            font-weight: bold;
-            color: #f8fafc;
-        }
-
-        .menu-select {
-            padding: 6px 8px;
-            border-radius: 4px;
-            border: 1px solid #475569;
-            background-color: #334155;
-            color: white;
-            font-size: 13px;
-            cursor: pointer;
-            outline: none;
-        }
-
-        .checkbox-label {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 14px;
-            line-height: 1;
-            cursor: pointer;
-            user-select: none;
-        }
-
-        .checkbox-label input[type="checkbox"] {
-            margin: 0;
-            width: 16px;
-            height: 16px;
-            cursor: pointer;
-            accent-color: #3b82f6;
-        }
-
-        .checkbox-label:has(input:disabled) {
-            opacity: 0.5;
-            cursor: not-allowed !important;
-        }
-
-        .checkbox-label input[type="checkbox"]:disabled {
-            cursor: not-allowed;
-        }
-
-        .checkbox-grid {
-            display: grid;
-            grid-template-columns: auto 1fr;
-            row-gap: 10px;
-        }
-
-        .column {
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-            margin-left: 20px;
-        }
-
-        /* Button styles */
-        .button-row {
-            display: flex;
-            gap: 8px;
-            width: 100%;
-        }
-
-        .button-row .btn {
-            flex: 1;
-        }
-
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 8px 12px;
-            font-family: inherit;
-            font-size: 13px;
-            font-weight: 600;
-            line-height: 1.2;
-            border-radius: 6px;
-            border: 1px solid #475569;
-            background-color: #334155;
-            color: #f8fafc;
-            cursor: pointer;
-            user-select: none;
-            text-align: center;
-            transition: all 0.15s ease-in-out;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-            outline: none;
-        }
-
-        .btn:hover {
-            background-color: #3f516a;
-            border-color: #64748b;
-            color: #ffffff;
-            transform: translateY(-1px);
-            box-shadow: 0 3px 6px rgba(0, 0, 0, 0.2);
-        }
-
-        .btn:active {
-            background-color: #1e293b;
-            border-color: #334155;
-            transform: translateY(0);
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-        }
-
-        .btn:focus-visible {
-            outline: 2px solid #3b82f6;
-            outline-offset: 2px;
-        }
-
-        .btn-clear {
-            background-color: #3a3836;
-            border-color: #55504a;
-            color: #fca5a5;
-        }
-
-        .btn-clear:hover {
-            background-color: #dc2626;
-            border-color: #b91c1c;
-            color: #ffffff;
-            box-shadow: 0 3px 8px rgba(220, 38, 38, 0.35);
-        }
-
-        .btn-clear:active {
-            background-color: #b91c1c;
-            border-color: #991b1b;
-        }
-
-        .btn-selected {
-            background-color: #2563eb !important;
-            border-color: #60a5fa !important;
-            color: #ffffff !important;
-            box-shadow: 0 0 8px rgba(59, 130, 246, 0.6), inset 0 2px 4px rgba(0, 0, 0, 0.2) !important;
-        }
-
-        .btn-selected:hover {
-            background-color: #1d4ed8 !important;
-            border-color: #93c5fd !important;
-        }
-    </style>
+    <title>Curvature control of Bezier curves</title>
+    <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-    <div id="rightMenu">
-
-        <div class="button-row">
-            <button type="button" id="addMode" class="btn">Add ➕️</button>
-            <button type="button" id="editMode" class="btn">Edit ✏️</button>
-        </div>
-
-        <div class="control-group">
-            <label for="stepSizeSlider" class="menu-label">
-                Sampling Step:
-            </label>
-            <input type="range" id="stepSizeSlider" min="0.0005" max="0.01" step="0.0005" value="0.005"
-                style="cursor: pointer" />
-        </div>
-
-        <label for="checkOsculating" class="checkbox-label" style="cursor: pointer">
-            <input type="checkbox" id="checkOsculating" />
-            <span>Osculating circles</span>
-        </label>
-
-        <div class="button-row">
-            <button type="button" id="computeC1" class="btn">C1</button>
-            <button type="button" id="computeG1" class="btn">G1</button>
-        </div>
-
-        <div class="control-group">
-            <h3 class="menu-label">Curve visualized:</h3>
-            <div class="checkbox-grid">
-                <label for="originalCurve" class="checkbox-label" style="cursor: pointer">
-                    <input type="checkbox" id="originalCurve" />
-                    <span>Original curve</span>
-                </label>
-                <div class="column">
-                    <label for="originalCurveCurvature" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="originalCurveCurvature" />
-                        <span>Curvature comb</span>
-                    </label>
-                </div>
-
-                <label for="g2Split2Curve" class="checkbox-label" style="cursor: pointer">
-                    <input type="checkbox" id="g2Split2Curve" />
-                    <span><math>
-                            <msup>
-                                <mi>G</mi>
-                                <mn>2</mn>
-                            </msup>
-                        </math> - 2 splits</span>
-                </label>
-                <div class="column">
-                    <label for="g2Split2CurveCurvature" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="g2Split2CurveCurvature" />
-                        <span>Curvature comb</span>
-                    </label>
-                    <label for="g2Split2CurveSplit" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="g2Split2CurveSplit" />
-                        <span>Split curves</span>
-                    </label>
-                </div>
-
-                <label for="c2Split2Curve" class="checkbox-label" style="cursor: pointer">
-                    <input type="checkbox" id="c2Split2Curve" disabled />
-                    <span><math>
-                            <msup>
-                                <mi>C</mi>
-                                <mn>2</mn>
-                            </msup>
-                        </math> - 2 splits</span>
-                </label>
-                <div class="column">
-                    <label for="c2Split2CurveCurvature" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="c2Split2CurveCurvature" />
-                        <span>Curvature comb</span>
-                    </label>
-                    <label for="c2Split2CurveSplit" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="c2Split2CurveSplit" />
-                        <span>Split curves</span>
-                    </label>
-                </div>
-
-                <label for="c2Split3Curve" class="checkbox-label" style="cursor: pointer">
-                    <input type="checkbox" id="c2Split3Curve" />
-                    <span><math>
-                            <msup>
-                                <mi>C</mi>
-                                <mn>2</mn>
-                            </msup>
-                        </math> - 3 splits</span>
-                </label>
-                <div class="column">
-                    <label for="c2Split3CurveCurvature" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="c2Split3CurveCurvature" />
-                        <span>Curvature comb</span>
-                    </label>
-                    <label for="c2Split3CurveSplit" class="checkbox-label" style="cursor: pointer">
-                        <input type="checkbox" id="c2Split3CurveSplit" />
-                        <span>Split curves</span>
-                    </label>
-                </div>
-            </div>
-        </div>
-
-        <div class="control-group">
-            <div class="menu-label">
-                Curvature at <span id="curvatureCurve">- select a main point</span>: <span id="curvatureValue">–</span>
-            </div>
-        </div>
-
-        <div class="control-group">
-            <label for="scaleSlider" class="menu-label">
-                Curvature Scale:
-            </label>
-            <input type="range" id="scaleSlider" min="1000" max="50000" step="1000" value="10000"
-                style="cursor: pointer" />
-        </div>
-
-        <button type="button" id="clearButton" class="btn btn-clear">Clear</button>
-    </div>
-
     <canvas id="mainCanvas" tabindex="0"></canvas>
+
+    <aside id="rightMenu">
+        <h1>Curvature control of Bézier curves</h1>
+
+        <section class="control-group">
+            <h2>Mode</h2>
+            <div class="button-row">
+                <button type="button" id="addMode" class="btn">Add<kbd>A</kbd></button>
+                <button type="button" id="editMode" class="btn">Edit<kbd>E</kbd></button>
+            </div>
+        </section>
+
+        <section class="control-group">
+            <h2>Continuity</h2>
+            <div class="button-row">
+                <button type="button" id="computeC1" class="btn">C1</button>
+                <button type="button" id="computeG1" class="btn">G1</button>
+            </div>
+        </section>
+
+        <section class="control-group">
+            <table class="curve-table">
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <h2>Curves</h2>
+                        </th>
+                        <th scope="col" title="Curvature comb">Comb</th>
+                        <th scope="col" title="Control points of the split curves">Splits</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="row-original">
+                        <th scope="row">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="originalCurve">
+                                <span class="swatch"></span>
+                                <span>Original</span>
+                            </label>
+                        </th>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="originalCurveCurvature"
+                                    aria-label="Original: curvature comb">
+                            </label>
+                        </td>
+                        <td></td>
+                    </tr>
+                    <tr class="row-g2-split2">
+                        <th scope="row">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="g2Split2Curve">
+                                <span class="swatch"></span>
+                                <span><math>
+                                        <msup>
+                                            <mi>G</mi>
+                                            <mn>2</mn>
+                                        </msup>
+                                    </math>, 2 splits</span>
+                            </label>
+                        </th>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="g2Split2CurveCurvature"
+                                    aria-label="G2, 2 splits: curvature comb">
+                            </label>
+                        </td>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="g2Split2CurveSplit" aria-label="G2, 2 splits: split curves">
+                            </label>
+                        </td>
+                    </tr>
+                    <tr class="row-c2-split2">
+                        <th scope="row">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="c2Split2Curve" disabled>
+                                <span class="swatch"></span>
+                                <span><math>
+                                        <msup>
+                                            <mi>C</mi>
+                                            <mn>2</mn>
+                                        </msup>
+                                    </math>, 2 splits</span>
+                            </label>
+                        </th>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="c2Split2CurveCurvature"
+                                    aria-label="C2, 2 splits: curvature comb">
+                            </label>
+                        </td>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="c2Split2CurveSplit" aria-label="C2, 2 splits: split curves">
+                            </label>
+                        </td>
+                    </tr>
+                    <tr class="row-c2-split3">
+                        <th scope="row">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="c2Split3Curve">
+                                <span class="swatch"></span>
+                                <span><math>
+                                        <msup>
+                                            <mi>C</mi>
+                                            <mn>2</mn>
+                                        </msup>
+                                    </math>, 3 splits</span>
+                            </label>
+                        </th>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="c2Split3CurveCurvature"
+                                    aria-label="C2, 3 splits: curvature comb">
+                            </label>
+                        </td>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="c2Split3CurveSplit" aria-label="C2, 3 splits: split curves">
+                            </label>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="control-group">
+            <h2>Curvature</h2>
+            <div class="field-label">
+                <span id="curvatureCurve">Select a main point</span>
+                <span id="curvatureValue" class="field-value">–</span>
+            </div>
+            <label class="field">
+                <span class="field-label">
+                    <span>Scale</span>
+                    <span id="scaleValue" class="field-value"></span>
+                </span>
+                <input type="range" id="scaleSlider" min="1000" max="50000" step="1000" value="10000">
+            </label>
+            <label class="field">
+                <span class="field-label">
+                    <span>Sampling step</span>
+                    <span id="stepSizeValue" class="field-value"></span>
+                </span>
+                <input type="range" id="stepSizeSlider" min="0.0005" max="0.01" step="0.0005" value="0.005">
+            </label>
+            <label class="checkbox-label">
+                <input type="checkbox" id="checkOsculating">
+                <span>Osculating circles<kbd>O</kbd></span>
+            </label>
+        </section>
+
+        <section class="control-group">
+            <button type="button" id="clearButton" class="btn btn-clear">Clear</button>
+        </section>
+
+        <p class="help">
+            In Edit mode, drag a green square to set the curvature at a point.
+            Right-drag to pan, scroll to zoom, R to reset the view.
+        </p>
+    </aside>
+
     <script src="bundle.js"></script>
 </body>
 

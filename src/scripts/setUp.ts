@@ -1,6 +1,7 @@
 import { render } from "./render.js";
 import { Point } from "./point.js";
 import { BezierCurve } from "./bezierCurve.js";
+import { cssColor } from "./theme.js";
 
 export enum Mode {
     SELECT = "select",
@@ -22,17 +23,16 @@ export enum CurvatureMethod {
     C2_3SPLIT = "C2_3split"
 }
 
-// RGB per method
-const METHOD_RGB: Record<CurvatureMethod, [number, number, number]> = {
-    [CurvatureMethod.ORIGINAL]: [71, 85, 105],      // slate
-    [CurvatureMethod.C2_2SPLIT]: [13, 148, 136],    // teal
-    [CurvatureMethod.G2_2SPLIT]: [124, 58, 237],    // violet
-    [CurvatureMethod.C2_3SPLIT]: [219, 39, 119],    // magenta
+// #rrggbb per method
+const METHOD_COLOR: Record<CurvatureMethod, string> = {
+    [CurvatureMethod.ORIGINAL]: cssColor("--curve-original"),
+    [CurvatureMethod.C2_2SPLIT]: cssColor("--curve-c2-split2"),
+    [CurvatureMethod.G2_2SPLIT]: cssColor("--curve-g2-split2"),
+    [CurvatureMethod.C2_3SPLIT]: cssColor("--curve-c2-split3"),
 };
 
-export function getColor(method: CurvatureMethod, faded: boolean): string {
-    const [r, g, b] = METHOD_RGB[method] ?? METHOD_RGB[CurvatureMethod.ORIGINAL];
-    return `rgba(${r}, ${g}, ${b}, ${faded ? 0.3 : 1})`;
+export function getColor(method: CurvatureMethod, alpha: number = 1): string {
+    return METHOD_COLOR[method] + Math.round(alpha * 255).toString(16).padStart(2, "0");
 }
 
 export interface CurveDisplayOptions {

@@ -1,0 +1,270 @@
+/* Colours are also read by the canvas renderer (scripts/theme.ts):
+   keep every --curve-* and --canvas-* value in #rrggbb form. */
+:root {
+    color-scheme: light;
+
+    --panel: #f6f7f6;
+    --surface: #ffffff;
+    --border: #d5d9d6;
+    --ink: #23282a;
+    --muted: #636b6a;
+    --danger: #a93226;
+
+    --curve-original: #6f7876;
+    --curve-g2-split2: #2d6e8e;
+    --curve-c2-split2: #b27a0e;
+    --curve-c2-split3: #c0452c;
+
+    --canvas-background: #ffffff;
+    --canvas-grid-minor: #edf1ee;
+    --canvas-grid-major: #d9e1dc;
+    --canvas-point: #23282a;
+    --canvas-tangent: #8f9895;
+    --canvas-handle: #3d7a52;
+    --canvas-osculating: #7c5c93;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    display: flex;
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--canvas-background);
+}
+
+:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+
+/* Canvas */
+#mainCanvas {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    cursor: crosshair;
+}
+
+#mainCanvas:focus-visible {
+    outline: none;
+}
+
+/* Sidebar */
+#rightMenu {
+    flex: none;
+    width: 280px;
+    height: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+}
+
+#rightMenu > * {
+    padding: 16px;
+}
+
+#rightMenu > * + * {
+    border-top: 1px solid var(--border);
+}
+
+h1 {
+    font-size: 15px;
+    font-weight: 600;
+    text-wrap: balance;
+}
+
+h2 {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* Buttons */
+.button-row {
+    display: flex;
+}
+
+.button-row .btn {
+    flex: 1;
+}
+
+.button-row .btn:not(:first-child) {
+    margin-left: -1px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.button-row .btn:not(:last-child) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.btn {
+    padding: 6px 12px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.btn:hover {
+    background: var(--canvas-grid-minor);
+}
+
+.btn:focus-visible {
+    position: relative;
+    z-index: 1;
+}
+
+.btn-selected,
+.btn-selected:hover {
+    color: var(--surface);
+    background: var(--ink);
+    border-color: var(--ink);
+}
+
+.btn-clear {
+    color: var(--danger);
+}
+
+.btn-clear:hover {
+    color: var(--surface);
+    background: var(--danger);
+    border-color: var(--danger);
+}
+
+kbd {
+    margin-left: 4px;
+    font: inherit;
+    font-size: 11px;
+    opacity: 0.6;
+}
+
+/* Checkboxes */
+input[type="checkbox"] {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--row-color, var(--ink));
+    cursor: inherit;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.checkbox-label:has(input:disabled) {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Curve table: one row per method, coloured like the curve on the canvas */
+.curve-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.curve-table th {
+    font-weight: 400;
+    text-align: left;
+}
+
+.curve-table thead th {
+    padding-bottom: 4px;
+}
+
+.curve-table thead th:not(:first-child) {
+    width: 52px;
+    color: var(--muted);
+    text-align: center;
+}
+
+.curve-table tbody .checkbox-label {
+    min-height: 28px;
+}
+
+.curve-table td .checkbox-label {
+    justify-content: center;
+}
+
+.swatch {
+    width: 18px;
+    border-top: 3px solid var(--row-color);
+}
+
+.row-original {
+    --row-color: var(--curve-original);
+}
+
+.row-original .swatch {
+    border-top-style: dashed;
+    border-top-width: 2px;
+}
+
+.row-g2-split2 {
+    --row-color: var(--curve-g2-split2);
+}
+
+.row-c2-split2 {
+    --row-color: var(--curve-c2-split2);
+}
+
+.row-c2-split3 {
+    --row-color: var(--curve-c2-split3);
+}
+
+/* Sliders and readouts */
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.field-label {
+    display: flex;
+    justify-content: space-between;
+}
+
+.field-value {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+input[type="range"] {
+    width: 100%;
+    accent-color: var(--ink);
+    cursor: pointer;
+}
+
+.help {
+    margin-top: auto;
+    font-size: 12px;
+    color: var(--muted);
+}

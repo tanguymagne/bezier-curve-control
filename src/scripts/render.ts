@@ -2,6 +2,7 @@ import { state, getAllPoints, CurvatureMethod, getColor } from "./setUp.js";
 import { Point } from "./point.js";
 import { BezierCurve } from "./bezierCurve.js";
 import { displayCurves } from "./splits.js";
+import { theme } from "./theme.js";
 import { anchorCount, anchorInfo, handlePosition } from "./curvatureHandles.js";
 
 const canvas = document.getElementById("mainCanvas") as HTMLCanvasElement;
@@ -10,13 +11,16 @@ const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
 export const pointRadius = 3;
 export const pointRadiusSquares = pointRadius * pointRadius;
 
-const selectedPointRadius = 6;
+const mainPointRadius = 4;
+const activePointRadius = 6;
+const selectionRingRadius = 10;
 const twoPI = 2 * Math.PI;
-const pointColor = 'black';
-const intermediatePointColor = 'darkgrey';
-const pointSelectedColor = 'blue';
 
-const lineWidth = 2;
+const lineWidth = 2.5;
+
+// Grid spacing in world units at zoom 1, with a stronger line every few steps
+const gridStep = 20;
+const gridMajorEvery = 5;
 
 function drawPointCircle(p: Point, color: string, radius: number = pointRadius) {
     ctx.fillStyle = color;
@@ -25,29 +29,47 @@ function drawPointCircle(p: Point, color: string, radius: number = pointRadius) 
     ctx.fill();
 }
 
+// Main points are solid, intermediate control points are hollow.
+function drawIntermediatePoint(p: Point) {
+    drawPointCircle(p, theme.background, mainPointRadius);
+    ctx.strokeStyle = theme.tangent;
+    ctx.lineWidth = 1.5 / state.zoom;
+    ctx.stroke();
+}
+
 function renderPoints() {
     for (let i = 0; i < state.curves.length; i++) {
         const curve = state.curves[i];
         if (i === 0) {
-            drawPointCircle(curve.a, pointColor);
+            drawPointCircle(curve.a, theme.point, mainPointRadius);
         }
-        drawPointCircle(curve.b, intermediatePointColor);
-        drawPointCircle(curve.c, intermediatePointColor);
-        drawPointCircle(curve.d, pointColor);
+        drawIntermediatePoint(curve.b);
+        drawIntermediatePoint(curve.c);
+        drawPointCircle(curve.d, theme.point, mainPointRadius);
     }
 
     for (let i = 0; i < state.points.length; i++) {
         const point = state.points[i];
         const isStart = (state.curves.length === 0 && i === 0);
-        drawPointCircle(point, isStart ? pointColor : intermediatePointColor);
+        if (isStart) {
+            drawPointCircle(point, theme.point, mainPointRadius);
+        } else {
+            drawIntermediatePoint(point);
+        }
     }
 
     const allPts = getAllPoints();
     if (state.selectedPoint >= 0 && state.selectedPoint < allPts.length) {
-        drawPointCircle(allPts[state.selectedPoint], pointSelectedColor, selectedPointRadius);
+        const p = allPts[state.selectedPoint];
+        drawPointCircle(p, theme.point, activePointRadius);
+        ctx.strokeStyle = theme.point;
+        ctx.lineWidth = 1.5 / state.zoom;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, selectionRingRadius / state.zoom, 0, twoPI);
+        ctx.stroke();
     }
     if (state.hoveredPoint >= 0 && state.hoveredPoint < allPts.length && state.hoveredPoint !== state.selectedPoint) {
-        drawPointCircle(allPts[state.hoveredPoint], pointColor, selectedPointRadius);
+        drawPointCircle(allPts[state.hoveredPoint], theme.point, activePointRadius);
     }
 }
 
@@ -62,7 +84,7 @@ function renderLines() {
                 ctx.setLineDash([6 / state.zoom, 4 / state.zoom]);
                 ctx.lineWidth = 1.5 / state.zoom;
             }
-            ctx.strokeStyle = getColor(opts.name, false);
+            ctx.strokeStyle = getColor(opts.name);
             for (const piece of displayCurves(curve, opts.name)) {
                 ctx.beginPath();
                 ctx.moveTo(piece.a.x, piece.a.y);
@@ -75,7 +97,7 @@ function renderLines() {
             ctx.restore();
         }
         if (opts.showCurvature) {
-            renderCurvature(opts.name, getColor(opts.name, true));
+            renderCurvature(opts.name);
         }
         if (opts.showSplit) {
             renderSplitControlPoints(opts.name);
@@ -90,8 +112,9 @@ function drawSegment(first: Point, second: Point) {
     ctx.stroke();
 }
 
-function renderCurvature(method: CurvatureMethod, strokeColor: string) {
+function renderCurvature(method: CurvatureMethod) {
     ctx.save();
+    ctx.lineJoin = 'round';
     const curvesSizs = state.curves.length;
     for (let i = 0; i < curvesSizs; i++) {
         // Draw the comb on what is actually displayed (the split pieces, if any),
@@ -101,7 +124,7 @@ function renderCurvature(method: CurvatureMethod, strokeColor: string) {
 
         const outerPoints: Point[] = [];
 
-        ctx.strokeStyle = 'grey';
+        ctx.strokeStyle = getColor(method, 0.3);
         ctx.lineWidth = 1 / state.zoom;
 
         // integer number of steps so that t = 1 (the joint) is always sampled
@@ -125,8 +148,8 @@ function renderCurvature(method: CurvatureMethod, strokeColor: string) {
 
         if (outerPoints.length > 0) {
             ctx.beginPath();
-            ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = 2 / state.zoom;
+            ctx.strokeStyle = getColor(method, 0.7);
+            ctx.lineWidth = 1.5 / state.zoom;
 
             ctx.moveTo(outerPoints[0].x, outerPoints[0].y);
             for (let j = 1; j < outerPoints.length; j++) {
@@ -149,7 +172,7 @@ function renderSplitControlPoints(method: CurvatureMethod) {
         if (pieces.length < 2)
             continue; // degenerate split: nothing to show
         pieces.forEach((piece, i) => {
-            const color = getColor(method, true);
+            const color = getColor(method, 0.6);
             ctx.save();
             ctx.strokeStyle = color;
             ctx.lineWidth = 1 / state.zoom;
@@ -170,8 +193,6 @@ function renderSplitControlPoints(method: CurvatureMethod) {
     }
 }
 
-const curvatureHandleColor = 'green';
-const selectedCurvatureHandleColor = 'darkgreen';
 const curvatureHandleSize = 4;
 
 function renderCurvatureHandles() {
@@ -183,7 +204,7 @@ function renderCurvatureHandles() {
 
         // dashed guide along the normal ray
         ctx.save();
-        ctx.strokeStyle = curvatureHandleColor;
+        ctx.strokeStyle = theme.handle;
         ctx.lineWidth = 1 / state.zoom;
         ctx.setLineDash([4 / state.zoom, 4 / state.zoom]);
         drawSegment(info.point, h);
@@ -191,15 +212,20 @@ function renderCurvatureHandles() {
 
         const isSelected = j === state.selectedCurvatureHandle;
         const isBig = isSelected || j === state.hoveredCurvatureHandle;
-        const size = (isBig ? 2 * curvatureHandleSize : curvatureHandleSize) / state.zoom;
-        ctx.fillStyle = isSelected ? selectedCurvatureHandleColor : curvatureHandleColor;
+        const size = (isBig ? 1.5 * curvatureHandleSize : curvatureHandleSize) / state.zoom;
+        ctx.fillStyle = theme.handle;
         ctx.fillRect(h.x - size, h.y - size, 2 * size, 2 * size);
+        if (isSelected) {
+            const ring = size + 3 / state.zoom;
+            ctx.strokeStyle = theme.handle;
+            ctx.lineWidth = 1.5 / state.zoom;
+            ctx.strokeRect(h.x - ring, h.y - ring, 2 * ring, 2 * ring);
+        }
     }
 }
 
 
 
-const osculatingCircleColor = 'purple';
 const maxOsculatingRadius = 1e5; // beyond this the circle is essentially a line: skip it
 // Osculating circle at parameter t of a piece: centre P + n / kappa (n = left normal).
 function drawOsculatingCircle(piece: BezierCurve, t: number) {
@@ -224,7 +250,7 @@ function drawOsculatingCircle(piece: BezierCurve, t: number) {
     ctx.stroke();
 
     // drawSegment(p, center);
-    drawPointCircle(center, osculatingCircleColor, 2);
+    drawPointCircle(center, theme.osculating, 2);
 }
 
 // Osculating circles at both endpoints of every segment
@@ -233,7 +259,7 @@ function renderOsculatingCircles() {
         return;
 
     ctx.save();
-    ctx.strokeStyle = osculatingCircleColor;
+    ctx.strokeStyle = theme.osculating;
     ctx.lineWidth = 1 / state.zoom;
     for (const curve of state.curves) {
         drawOsculatingCircle(curve, 0);
@@ -243,7 +269,7 @@ function renderOsculatingCircles() {
 }
 
 function renderDerivatives() {
-    ctx.strokeStyle = 'grey';
+    ctx.strokeStyle = theme.tangent;
     ctx.lineWidth = 1 / state.zoom;
 
     for (const curve of state.curves) {
@@ -263,18 +289,51 @@ function renderDerivatives() {
     }
 }
 
+// Drawn in screen space, so that the lines stay one crisp pixel wide at any zoom.
+function renderGrid(width: number, height: number) {
+    let step = gridStep * state.zoom;
+    while (step < 10) step *= gridMajorEvery;
+    while (step >= 10 * gridMajorEvery) step /= gridMajorEvery;
+
+    ctx.lineWidth = 1;
+    for (const major of [false, true]) {
+        ctx.strokeStyle = major ? theme.gridMajor : theme.gridMinor;
+        ctx.beginPath();
+        for (let i = Math.ceil(-state.pan.x / step); state.pan.x + i * step <= width; i++) {
+            if ((i % gridMajorEvery === 0) !== major) continue;
+            const x = Math.round(state.pan.x + i * step) + 0.5;
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, height);
+        }
+        for (let i = Math.ceil(-state.pan.y / step); state.pan.y + i * step <= height; i++) {
+            if ((i % gridMajorEvery === 0) !== major) continue;
+            const y = Math.round(state.pan.y + i * step) + 0.5;
+            ctx.moveTo(0, y);
+            ctx.lineTo(width, y);
+        }
+        ctx.stroke();
+    }
+}
+
 export function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvas.width / dpr;
+    const height = canvas.height / dpr;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = theme.background;
+    ctx.fillRect(0, 0, width, height);
+    renderGrid(width, height);
 
     ctx.save();
     ctx.translate(state.pan.x, state.pan.y);
     ctx.scale(state.zoom, state.zoom);
 
+    renderOsculatingCircles();
     renderLines();
     renderDerivatives();
     renderCurvatureHandles();
     renderPoints();
-    renderOsculatingCircles();
 
     ctx.restore();
 }

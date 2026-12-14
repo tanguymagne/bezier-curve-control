@@ -287,6 +287,21 @@
     return [curve];
   }
 
+  // src/scripts/theme.js
+  var rootStyle = getComputedStyle(document.documentElement);
+  function cssColor(name) {
+    return rootStyle.getPropertyValue(name).trim();
+  }
+  var theme = {
+    background: cssColor("--canvas-background"),
+    gridMinor: cssColor("--canvas-grid-minor"),
+    gridMajor: cssColor("--canvas-grid-major"),
+    point: cssColor("--canvas-point"),
+    tangent: cssColor("--canvas-tangent"),
+    handle: cssColor("--canvas-handle"),
+    osculating: cssColor("--canvas-osculating")
+  };
+
   // src/scripts/curvatureHandles.js
   function isClosed() {
     const n = state.curves.length;
@@ -369,39 +384,56 @@
   var ctx = canvas.getContext("2d");
   var pointRadius = 3;
   var pointRadiusSquares = pointRadius * pointRadius;
-  var selectedPointRadius = 6;
+  var mainPointRadius = 4;
+  var activePointRadius = 6;
+  var selectionRingRadius = 10;
   var twoPI = 2 * Math.PI;
-  var pointColor = "black";
-  var intermediatePointColor = "darkgrey";
-  var pointSelectedColor = "blue";
-  var lineWidth = 2;
+  var lineWidth = 2.5;
+  var gridStep = 20;
+  var gridMajorEvery = 5;
   function drawPointCircle(p, color, radius = pointRadius) {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, radius / state.zoom, 0, twoPI);
     ctx.fill();
   }
+  function drawIntermediatePoint(p) {
+    drawPointCircle(p, theme.background, mainPointRadius);
+    ctx.strokeStyle = theme.tangent;
+    ctx.lineWidth = 1.5 / state.zoom;
+    ctx.stroke();
+  }
   function renderPoints() {
     for (let i = 0; i < state.curves.length; i++) {
       const curve = state.curves[i];
       if (i === 0) {
-        drawPointCircle(curve.a, pointColor);
+        drawPointCircle(curve.a, theme.point, mainPointRadius);
       }
-      drawPointCircle(curve.b, intermediatePointColor);
-      drawPointCircle(curve.c, intermediatePointColor);
-      drawPointCircle(curve.d, pointColor);
+      drawIntermediatePoint(curve.b);
+      drawIntermediatePoint(curve.c);
+      drawPointCircle(curve.d, theme.point, mainPointRadius);
     }
     for (let i = 0; i < state.points.length; i++) {
       const point = state.points[i];
       const isStart = state.curves.length === 0 && i === 0;
-      drawPointCircle(point, isStart ? pointColor : intermediatePointColor);
+      if (isStart) {
+        drawPointCircle(point, theme.point, mainPointRadius);
+      } else {
+        drawIntermediatePoint(point);
+      }
     }
     const allPts = getAllPoints();
     if (state.selectedPoint >= 0 && state.selectedPoint < allPts.length) {
-      drawPointCircle(allPts[state.selectedPoint], pointSelectedColor, selectedPointRadius);
+      const p = allPts[state.selectedPoint];
+      drawPointCircle(p, theme.point, activePointRadius);
+      ctx.strokeStyle = theme.point;
+      ctx.lineWidth = 1.5 / state.zoom;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, selectionRingRadius / state.zoom, 0, twoPI);
+      ctx.stroke();
     }
     if (state.hoveredPoint >= 0 && state.hoveredPoint < allPts.length && state.hoveredPoint !== state.selectedPoint) {
-      drawPointCircle(allPts[state.hoveredPoint], pointColor, selectedPointRadius);
+      drawPointCircle(allPts[state.hoveredPoint], theme.point, activePointRadius);
     }
   }
   function renderLines() {
@@ -415,7 +447,7 @@
           ctx.setLineDash([6 / state.zoom, 4 / state.zoom]);
           ctx.lineWidth = 1.5 / state.zoom;
         }
-        ctx.strokeStyle = getColor(opts.name, false);
+        ctx.strokeStyle = getColor(opts.name);
         for (const piece of displayCurves(curve, opts.name)) {
           ctx.beginPath();
           ctx.moveTo(piece.a.x, piece.a.y);
@@ -425,7 +457,7 @@
         ctx.restore();
       }
       if (opts.showCurvature) {
-        renderCurvature(opts.name, getColor(opts.name, true));
+        renderCurvature(opts.name);
       }
       if (opts.showSplit) {
         renderSplitControlPoints(opts.name);
@@ -438,14 +470,15 @@
     ctx.lineTo(second.x, second.y);
     ctx.stroke();
   }
-  function renderCurvature(method, strokeColor) {
+  function renderCurvature(method) {
     ctx.save();
+    ctx.lineJoin = "round";
     const curvesSizs = state.curves.length;
     for (let i = 0; i < curvesSizs; i++) {
       const pieces = displayCurves(state.curves[i], method);
       const pieceStep = state.stepSize * pieces.length;
       const outerPoints = [];
-      ctx.strokeStyle = "grey";
+      ctx.strokeStyle = getColor(method, 0.3);
       ctx.lineWidth = 1 / state.zoom;
       const n = Math.max(1, Math.round(1 / pieceStep));
       for (const curve of pieces) {
@@ -461,8 +494,8 @@
       }
       if (outerPoints.length > 0) {
         ctx.beginPath();
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = 2 / state.zoom;
+        ctx.strokeStyle = getColor(method, 0.7);
+        ctx.lineWidth = 1.5 / state.zoom;
         ctx.moveTo(outerPoints[0].x, outerPoints[0].y);
         for (let j = 1; j < outerPoints.length; j++) {
           ctx.lineTo(outerPoints[j].x, outerPoints[j].y);
@@ -480,7 +513,7 @@
       if (pieces.length < 2)
         continue;
       pieces.forEach((piece, i) => {
-        const color = getColor(method, true);
+        const color = getColor(method, 0.6);
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = 1 / state.zoom;
@@ -500,8 +533,6 @@
       });
     }
   }
-  var curvatureHandleColor = "green";
-  var selectedCurvatureHandleColor = "darkgreen";
   var curvatureHandleSize = 4;
   function renderCurvatureHandles() {
     for (let j = 0; j < anchorCount(); j++) {
@@ -510,19 +541,24 @@
       if (!info || !h)
         continue;
       ctx.save();
-      ctx.strokeStyle = curvatureHandleColor;
+      ctx.strokeStyle = theme.handle;
       ctx.lineWidth = 1 / state.zoom;
       ctx.setLineDash([4 / state.zoom, 4 / state.zoom]);
       drawSegment(info.point, h);
       ctx.restore();
       const isSelected = j === state.selectedCurvatureHandle;
       const isBig = isSelected || j === state.hoveredCurvatureHandle;
-      const size = (isBig ? 2 * curvatureHandleSize : curvatureHandleSize) / state.zoom;
-      ctx.fillStyle = isSelected ? selectedCurvatureHandleColor : curvatureHandleColor;
+      const size = (isBig ? 1.5 * curvatureHandleSize : curvatureHandleSize) / state.zoom;
+      ctx.fillStyle = theme.handle;
       ctx.fillRect(h.x - size, h.y - size, 2 * size, 2 * size);
+      if (isSelected) {
+        const ring = size + 3 / state.zoom;
+        ctx.strokeStyle = theme.handle;
+        ctx.lineWidth = 1.5 / state.zoom;
+        ctx.strokeRect(h.x - ring, h.y - ring, 2 * ring, 2 * ring);
+      }
     }
   }
-  var osculatingCircleColor = "purple";
   var maxOsculatingRadius = 1e5;
   function drawOsculatingCircle(piece, t) {
     let k;
@@ -541,13 +577,13 @@
     ctx.beginPath();
     ctx.arc(center.x, center.y, radius, 0, twoPI);
     ctx.stroke();
-    drawPointCircle(center, osculatingCircleColor, 2);
+    drawPointCircle(center, theme.osculating, 2);
   }
   function renderOsculatingCircles() {
     if (!state.visibleOsculatingCircles)
       return;
     ctx.save();
-    ctx.strokeStyle = osculatingCircleColor;
+    ctx.strokeStyle = theme.osculating;
     ctx.lineWidth = 1 / state.zoom;
     for (const curve of state.curves) {
       drawOsculatingCircle(curve, 0);
@@ -556,7 +592,7 @@
     ctx.restore();
   }
   function renderDerivatives() {
-    ctx.strokeStyle = "grey";
+    ctx.strokeStyle = theme.tangent;
     ctx.lineWidth = 1 / state.zoom;
     for (const curve of state.curves) {
       drawSegment(curve.a, curve.b);
@@ -573,16 +609,49 @@
       }
     }
   }
+  function renderGrid(width, height) {
+    let step = gridStep * state.zoom;
+    while (step < 10)
+      step *= gridMajorEvery;
+    while (step >= 10 * gridMajorEvery)
+      step /= gridMajorEvery;
+    ctx.lineWidth = 1;
+    for (const major of [false, true]) {
+      ctx.strokeStyle = major ? theme.gridMajor : theme.gridMinor;
+      ctx.beginPath();
+      for (let i = Math.ceil(-state.pan.x / step); state.pan.x + i * step <= width; i++) {
+        if (i % gridMajorEvery === 0 !== major)
+          continue;
+        const x = Math.round(state.pan.x + i * step) + 0.5;
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+      for (let i = Math.ceil(-state.pan.y / step); state.pan.y + i * step <= height; i++) {
+        if (i % gridMajorEvery === 0 !== major)
+          continue;
+        const y = Math.round(state.pan.y + i * step) + 0.5;
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+    }
+  }
   function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvas.width / dpr;
+    const height = canvas.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = theme.background;
+    ctx.fillRect(0, 0, width, height);
+    renderGrid(width, height);
     ctx.save();
     ctx.translate(state.pan.x, state.pan.y);
     ctx.scale(state.zoom, state.zoom);
+    renderOsculatingCircles();
     renderLines();
     renderDerivatives();
     renderCurvatureHandles();
     renderPoints();
-    renderOsculatingCircles();
     ctx.restore();
   }
 
@@ -607,19 +676,14 @@
     CurvatureMethod2["G2_2SPLIT"] = "G2_2split";
     CurvatureMethod2["C2_3SPLIT"] = "C2_3split";
   })(CurvatureMethod || (CurvatureMethod = {}));
-  var METHOD_RGB = {
-    [CurvatureMethod.ORIGINAL]: [71, 85, 105],
-    // slate
-    [CurvatureMethod.C2_2SPLIT]: [13, 148, 136],
-    // teal
-    [CurvatureMethod.G2_2SPLIT]: [124, 58, 237],
-    // violet
-    [CurvatureMethod.C2_3SPLIT]: [219, 39, 119]
-    // magenta
+  var METHOD_COLOR = {
+    [CurvatureMethod.ORIGINAL]: cssColor("--curve-original"),
+    [CurvatureMethod.C2_2SPLIT]: cssColor("--curve-c2-split2"),
+    [CurvatureMethod.G2_2SPLIT]: cssColor("--curve-g2-split2"),
+    [CurvatureMethod.C2_3SPLIT]: cssColor("--curve-c2-split3")
   };
-  function getColor(method, faded) {
-    const [r, g, b] = METHOD_RGB[method] ?? METHOD_RGB[CurvatureMethod.ORIGINAL];
-    return `rgba(${r}, ${g}, ${b}, ${faded ? 0.3 : 1})`;
+  function getColor(method, alpha = 1) {
+    return METHOD_COLOR[method] + Math.round(alpha * 255).toString(16).padStart(2, "0");
   }
   function defaultDisplayOptions() {
     return Object.fromEntries(Object.values(CurvatureMethod).map((method) => [method, {
@@ -769,18 +833,12 @@
   }
 
   // src/scripts/setupUI.js
-  var menuWidth = 0.2;
   var canvas2 = document.getElementById("mainCanvas");
-  var divMenu = document.getElementById("rightMenu");
   function resizeCanvas() {
-    const docWidth = document.documentElement.clientWidth || window.innerWidth;
-    const docHeight = document.documentElement.clientHeight || window.innerHeight;
-    canvas2.width = Math.floor((1 - menuWidth) * docWidth);
-    canvas2.height = docHeight;
-    canvas2.style.width = `${(1 - menuWidth) * 100}%`;
-    canvas2.style.height = "100%";
-    divMenu.style.width = `${menuWidth * 100}%`;
-    divMenu.style.height = "100%";
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas2.getBoundingClientRect();
+    canvas2.width = Math.round(rect.width * dpr);
+    canvas2.height = Math.round(rect.height * dpr);
     render();
   }
   canvas2.addEventListener("contextmenu", (event) => {
@@ -899,22 +957,28 @@
     });
   }
   var stepSizeSlider = document.getElementById("stepSizeSlider");
+  var stepSizeValue = document.getElementById("stepSizeValue");
   function modifyStepSizeSlider() {
     const newValue = parseFloat(stepSizeSlider.value);
     state.stepSize = newValue;
+    stepSizeValue.textContent = newValue.toFixed(4);
   }
   if (stepSizeSlider) {
+    modifyStepSizeSlider();
     stepSizeSlider.addEventListener("input", () => {
       modifyStepSizeSlider();
       render();
     });
   }
   var scaleSlider = document.getElementById("scaleSlider");
+  var scaleValue = document.getElementById("scaleValue");
   function modifyScaleSlider() {
     const newValue = parseFloat(scaleSlider.value);
     state.curvatureScale = newValue;
+    scaleValue.textContent = newValue.toString();
   }
   if (scaleSlider) {
+    modifyScaleSlider();
     scaleSlider.addEventListener("input", () => {
       modifyScaleSlider();
       render();
@@ -945,13 +1009,13 @@
     const info = j !== -1 ? anchorInfo(j) : null;
     if (!info) {
       if (curvatureCurve)
-        curvatureCurve.textContent = "- select a main point";
+        curvatureCurve.textContent = "Select a main point";
       if (curvatureValue)
         curvatureValue.textContent = "\u2013";
       return;
     }
     if (curvatureCurve)
-      curvatureCurve.textContent = `point ${j}`;
+      curvatureCurve.textContent = `At point ${j}`;
     if (curvatureValue)
       curvatureValue.textContent = info.kappa.toFixed(4);
   }
