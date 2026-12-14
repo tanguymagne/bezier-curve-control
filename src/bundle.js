@@ -180,39 +180,7 @@
   }
 
   // src/scripts/splits.js
-  function computeTangent(curve, kappaStart, kappaEnd) {
-    const lambda = state.lambda;
-    const oneLambda = 1 - lambda;
-    const { a, b, c, d } = curve;
-    let r1 = linearCombination([lambda * lambda, b], [2 * oneLambda * lambda, c], [oneLambda * oneLambda, d]);
-    let p2 = linearCombination([oneLambda * oneLambda, a], [2 * oneLambda * lambda, b], [lambda * lambda, c]);
-    if (kappaEnd !== null) {
-      const u = new Vector(d, c);
-      let bStar;
-      const v = Vector.scale(new Vector(b, a), 3);
-      const w = Vector.add(new Vector(d, c), new Vector(a, c));
-      const den = Vector.cross(u, v);
-      if (Math.abs(den) > 1e-9 * u.norm() * v.norm()) {
-        const K = kappaEnd * Math.pow(Vector.scale(u, 3).norm(), 3) / 18;
-        bStar = Point.addVector(a, Vector.scale(v, (K - Vector.cross(u, w)) / den));
-        r1 = linearCombination([lambda * lambda, bStar], [2 * oneLambda * lambda, c], [oneLambda * oneLambda, d]);
-      }
-    }
-    if (kappaStart !== null) {
-      const u = new Vector(b, a);
-      let cStar;
-      const v = Vector.scale(new Vector(c, d), 3);
-      const w = Vector.add(new Vector(d, b), new Vector(a, b));
-      const den = Vector.cross(u, v);
-      if (Math.abs(den) > 1e-9 * u.norm() * v.norm()) {
-        const K = kappaStart * Math.pow(Vector.scale(u, 3).norm(), 3) / 18;
-        cStar = Point.addVector(d, Vector.scale(v, (K - Vector.cross(u, w)) / den));
-        p2 = linearCombination([oneLambda * oneLambda, a], [2 * oneLambda * lambda, b], [lambda * lambda, cStar]);
-      }
-    }
-    return [r1, p2];
-  }
-  function computeLeastChange(curve, kappaStart, kappaEnd) {
+  function computeThreeSplitPoints(curve, kappaStart, kappaEnd) {
     const lambda = state.lambda;
     const oneLambda = 1 - lambda;
     const { a, b, c, d } = curve;
@@ -236,7 +204,7 @@
     }
     return [r1, p2];
   }
-  function splitWithCurvatures(curve, kappaStart, kappaEnd, tangentMethod) {
+  function splitWithCurvatures(curve, kappaStart, kappaEnd) {
     const { a, b, c, d } = curve;
     const lambda = state.lambda;
     const oneLambda = 1 - lambda;
@@ -244,7 +212,7 @@
     const p1 = linearCombination([oneLambda, a], [lambda, b]);
     const r2 = linearCombination([lambda, c], [oneLambda, d]);
     const r3 = d;
-    const [r1, p2] = tangentMethod ? computeTangent(curve, kappaStart, kappaEnd) : computeLeastChange(curve, kappaStart, kappaEnd);
+    const [r1, p2] = computeThreeSplitPoints(curve, kappaStart, kappaEnd);
     const q0 = linearCombination([7 / 6, p2], [-1 / 3, p1], [1 / 3, r1], [-1 / 6, r2]);
     const q3 = linearCombination([7 / 6, r1], [-1 / 3, r2], [1 / 3, p2], [-1 / 6, p1]);
     const q1 = linearCombination([2, q0], [-1, p2]);
@@ -304,11 +272,11 @@
     ];
   }
   function displayCurves(curve, method) {
-    if (method === CurvatureMethod.TANGENT || method === CurvatureMethod.LEAST_CHANGE) {
+    if (method === CurvatureMethod.C2_3SPLIT) {
       if (curve.curvatureEnd === null && curve.curvatureStart === null) {
         return [curve];
       }
-      return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd, method === CurvatureMethod.TANGENT);
+      return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
     } else if (method === CurvatureMethod.G2_2SPLIT) {
       const split = splitInTwoWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
       if (split === null) {
@@ -637,8 +605,7 @@
     CurvatureMethod2["ORIGINAL"] = "original";
     CurvatureMethod2["C2_2SPLIT"] = "C2_2split";
     CurvatureMethod2["G2_2SPLIT"] = "G2_2split";
-    CurvatureMethod2["TANGENT"] = "tangent";
-    CurvatureMethod2["LEAST_CHANGE"] = "least_change";
+    CurvatureMethod2["C2_3SPLIT"] = "C2_3split";
   })(CurvatureMethod || (CurvatureMethod = {}));
   var METHOD_RGB = {
     [CurvatureMethod.ORIGINAL]: [71, 85, 105],
@@ -647,9 +614,7 @@
     // teal
     [CurvatureMethod.G2_2SPLIT]: [124, 58, 237],
     // violet
-    [CurvatureMethod.TANGENT]: [234, 88, 12],
-    // burnt orange
-    [CurvatureMethod.LEAST_CHANGE]: [219, 39, 119]
+    [CurvatureMethod.C2_3SPLIT]: [219, 39, 119]
     // magenta
   };
   function getColor(method, faded) {
@@ -659,7 +624,7 @@
   function defaultDisplayOptions() {
     return Object.fromEntries(Object.values(CurvatureMethod).map((method) => [method, {
       name: method,
-      show: method === CurvatureMethod.LEAST_CHANGE,
+      show: method === CurvatureMethod.C2_3SPLIT,
       showCurvature: false,
       showSplit: false
     }]));
@@ -858,9 +823,6 @@
   var c2Split3CurveCheckbox = document.getElementById("c2Split3Curve");
   var c2Split3CurveCurvatureCheckbox = document.getElementById("c2Split3CurveCurvature");
   var c2Split3CurveSplitCheckbox = document.getElementById("c2Split3CurveSplit");
-  var c2Split3TangentCurveCheckbox = document.getElementById("c2Split3TangentCurve");
-  var c2Split3TangentCurveCurvatureCheckbox = document.getElementById("c2Split3TangentCurveCurvature");
-  var c2Split3TangentCurveSplitCheckbox = document.getElementById("c2Split3TangentCurveSplit");
   function mapElementToCurvatureMethod(element) {
     switch (element.id) {
       case "originalCurve":
@@ -877,16 +839,12 @@
       case "c2Split3Curve":
       case "c2Split3CurveCurvature":
       case "c2Split3CurveSplit":
-        return CurvatureMethod.LEAST_CHANGE;
-      case "c2Split3TangentCurve":
-      case "c2Split3TangentCurveCurvature":
-      case "c2Split3TangentCurveSplit":
-        return CurvatureMethod.TANGENT;
+        return CurvatureMethod.C2_3SPLIT;
       default:
         return CurvatureMethod.ORIGINAL;
     }
   }
-  for (const checkbox of [originalCurveCheckbox, g2Split2CurveCheckbox, c2Split2CurveCheckbox, c2Split3CurveCheckbox, c2Split3TangentCurveCheckbox]) {
+  for (const checkbox of [originalCurveCheckbox, g2Split2CurveCheckbox, c2Split2CurveCheckbox, c2Split3CurveCheckbox]) {
     if (checkbox) {
       checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].show;
       checkbox.addEventListener("change", () => {
@@ -901,7 +859,7 @@
       });
     }
   }
-  for (const checkbox of [originalCurveCurvatureCheckbox, g2Split2CurveCurvatureCheckbox, c2Split2CurveCurvatureCheckbox, c2Split3CurveCurvatureCheckbox, c2Split3TangentCurveCurvatureCheckbox]) {
+  for (const checkbox of [originalCurveCurvatureCheckbox, g2Split2CurveCurvatureCheckbox, c2Split2CurveCurvatureCheckbox, c2Split3CurveCurvatureCheckbox]) {
     if (checkbox) {
       checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].showCurvature;
       if (!state.displayState[mapElementToCurvatureMethod(checkbox)].show) {
@@ -913,7 +871,7 @@
       });
     }
   }
-  for (const checkbox of [g2Split2CurveSplitCheckbox, c2Split2CurveSplitCheckbox, c2Split3CurveSplitCheckbox, c2Split3TangentCurveSplitCheckbox]) {
+  for (const checkbox of [g2Split2CurveSplitCheckbox, c2Split2CurveSplitCheckbox, c2Split3CurveSplitCheckbox]) {
     if (checkbox) {
       checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].showSplit;
       if (!state.displayState[mapElementToCurvatureMethod(checkbox)].show) {

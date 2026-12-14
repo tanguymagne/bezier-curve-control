@@ -70,9 +70,6 @@ const c2Split2CurveSplitCheckbox = document.getElementById("c2Split2CurveSplit")
 const c2Split3CurveCheckbox = document.getElementById("c2Split3Curve") as HTMLInputElement;
 const c2Split3CurveCurvatureCheckbox = document.getElementById("c2Split3CurveCurvature") as HTMLInputElement;
 const c2Split3CurveSplitCheckbox = document.getElementById("c2Split3CurveSplit") as HTMLInputElement;
-const c2Split3TangentCurveCheckbox = document.getElementById("c2Split3TangentCurve") as HTMLInputElement;
-const c2Split3TangentCurveCurvatureCheckbox = document.getElementById("c2Split3TangentCurveCurvature") as HTMLInputElement;
-const c2Split3TangentCurveSplitCheckbox = document.getElementById("c2Split3TangentCurveSplit") as HTMLInputElement;
 
 function mapElementToCurvatureMethod(element: HTMLInputElement): CurvatureMethod {
     switch (element.id) {
@@ -90,17 +87,13 @@ function mapElementToCurvatureMethod(element: HTMLInputElement): CurvatureMethod
         case "c2Split3Curve":
         case "c2Split3CurveCurvature":
         case "c2Split3CurveSplit":
-            return CurvatureMethod.LEAST_CHANGE;
-        case "c2Split3TangentCurve":
-        case "c2Split3TangentCurveCurvature":
-        case "c2Split3TangentCurveSplit":
-            return CurvatureMethod.TANGENT;
+            return CurvatureMethod.C2_3SPLIT;
         default:
             return CurvatureMethod.ORIGINAL;
     }
 }
 
-for (const checkbox of [originalCurveCheckbox, g2Split2CurveCheckbox, c2Split2CurveCheckbox, c2Split3CurveCheckbox, c2Split3TangentCurveCheckbox]) {
+for (const checkbox of [originalCurveCheckbox, g2Split2CurveCheckbox, c2Split2CurveCheckbox, c2Split3CurveCheckbox]) {
     if (checkbox) {
         checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].show;
         checkbox.addEventListener('change', () => {
@@ -114,7 +107,7 @@ for (const checkbox of [originalCurveCheckbox, g2Split2CurveCheckbox, c2Split2Cu
     }
 }
 
-for (const checkbox of [originalCurveCurvatureCheckbox, g2Split2CurveCurvatureCheckbox, c2Split2CurveCurvatureCheckbox, c2Split3CurveCurvatureCheckbox, c2Split3TangentCurveCurvatureCheckbox]) {
+for (const checkbox of [originalCurveCurvatureCheckbox, g2Split2CurveCurvatureCheckbox, c2Split2CurveCurvatureCheckbox, c2Split3CurveCurvatureCheckbox]) {
     if (checkbox) {
         checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].showCurvature;
         if (!state.displayState[mapElementToCurvatureMethod(checkbox)].show) {
@@ -127,7 +120,7 @@ for (const checkbox of [originalCurveCurvatureCheckbox, g2Split2CurveCurvatureCh
     }
 }
 
-for (const checkbox of [g2Split2CurveSplitCheckbox, c2Split2CurveSplitCheckbox, c2Split3CurveSplitCheckbox, c2Split3TangentCurveSplitCheckbox]) {
+for (const checkbox of [g2Split2CurveSplitCheckbox, c2Split2CurveSplitCheckbox, c2Split3CurveSplitCheckbox]) {
     if (checkbox) {
         checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].showSplit;
         if (!state.displayState[mapElementToCurvatureMethod(checkbox)].show) {

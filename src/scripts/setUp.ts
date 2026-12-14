@@ -19,8 +19,7 @@ export enum CurvatureMethod {
     ORIGINAL = "original",
     C2_2SPLIT = "C2_2split",
     G2_2SPLIT = "G2_2split",
-    TANGENT = "tangent",
-    LEAST_CHANGE = "least_change"
+    C2_3SPLIT = "C2_3split"
 }
 
 // RGB per method
@@ -28,8 +27,7 @@ const METHOD_RGB: Record<CurvatureMethod, [number, number, number]> = {
     [CurvatureMethod.ORIGINAL]: [71, 85, 105],      // slate
     [CurvatureMethod.C2_2SPLIT]: [13, 148, 136],    // teal
     [CurvatureMethod.G2_2SPLIT]: [124, 58, 237],    // violet
-    [CurvatureMethod.TANGENT]: [234, 88, 12],       // burnt orange
-    [CurvatureMethod.LEAST_CHANGE]: [219, 39, 119], // magenta
+    [CurvatureMethod.C2_3SPLIT]: [219, 39, 119],    // magenta
 };
 
 export function getColor(method: CurvatureMethod, faded: boolean): string {
@@ -48,7 +46,7 @@ function defaultDisplayOptions(): Record<CurvatureMethod, CurveDisplayOptions> {
     return Object.fromEntries(
         Object.values(CurvatureMethod).map(method => [method, {
             name: method,
-            show: method === CurvatureMethod.LEAST_CHANGE,
+            show: method === CurvatureMethod.C2_3SPLIT,
             showCurvature: false,
             showSplit: false
         }])

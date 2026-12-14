@@ -4,45 +4,7 @@ import { state, CurvatureMethod } from "./setUp.js"
 import { Vector } from "./vector.js";
 import { linearCombination } from "./geometricFunctions.js";
 
-function computeTangent(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): [Point, Point] {
-    const lambda = state.lambda;
-    const oneLambda = 1 - lambda;
-    const { a, b, c, d } = curve;
-
-    let r1 = linearCombination([lambda * lambda, b], [2 * oneLambda * lambda, c], [oneLambda * oneLambda, d]);
-    let p2 = linearCombination([oneLambda * oneLambda, a], [2 * oneLambda * lambda, b], [lambda * lambda, c]);
-    if (kappaEnd !== null) {
-        const u = new Vector(d, c);
-        let bStar: Point;
-
-        const v = Vector.scale(new Vector(b, a), 3);                 // 3(b - a)
-        const w = Vector.add(new Vector(d, c), new Vector(a, c));    // d - 2c + a
-        const den = Vector.cross(u, v);
-        if (Math.abs(den) > 1e-9 * u.norm() * v.norm()) {
-            const K = kappaEnd * Math.pow(Vector.scale(u, 3).norm(), 3) / 18
-            bStar = Point.addVector(a, Vector.scale(v, (K - Vector.cross(u, w)) / den));
-
-            r1 = linearCombination([lambda * lambda, bStar], [2 * oneLambda * lambda, c], [oneLambda * oneLambda, d]);
-        }
-    }
-
-    if (kappaStart !== null) {
-        const u = new Vector(b, a);                                  // b - a
-        let cStar: Point;
-        const v = Vector.scale(new Vector(c, d), 3);                 // 3(c - d)
-        const w = Vector.add(new Vector(d, b), new Vector(a, b));    // d - 2b + a
-        const den = Vector.cross(u, v);
-        if (Math.abs(den) > 1e-9 * u.norm() * v.norm()) {
-            const K = kappaStart * Math.pow(Vector.scale(u, 3).norm(), 3) / 18
-            cStar = Point.addVector(d, Vector.scale(v, (K - Vector.cross(u, w)) / den));
-
-            p2 = linearCombination([oneLambda * oneLambda, a], [2 * oneLambda * lambda, b], [lambda * lambda, cStar]);
-        }
-    }
-    return [r1, p2];
-}
-
-function computeLeastChange(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): [Point, Point] {
+function computeThreeSplitPoints(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): [Point, Point] {
     const lambda = state.lambda;
     const oneLambda = 1 - lambda;
     const { a, b, c, d } = curve;
@@ -76,7 +38,7 @@ function computeLeastChange(curve: BezierCurve, kappaStart: number | null, kappa
 
 // Splits the curve in 3 pieces (state.lambda) imposing the curvature at a (kappaStart)
 // and/or at d (kappaEnd); null means "keep the original curvature at that end".
-export function splitWithCurvatures(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null, tangentMethod: boolean): BezierCurve[] {
+export function splitWithCurvatures(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): BezierCurve[] {
     const { a, b, c, d } = curve
     const lambda = state.lambda;
     const oneLambda = 1 - lambda;
@@ -87,9 +49,7 @@ export function splitWithCurvatures(curve: BezierCurve, kappaStart: number | nul
     const r2 = linearCombination([lambda, c], [oneLambda, d])
     const r3 = d;
 
-    const [r1, p2] = tangentMethod
-        ? computeTangent(curve, kappaStart, kappaEnd)
-        : computeLeastChange(curve, kappaStart, kappaEnd);
+    const [r1, p2] = computeThreeSplitPoints(curve, kappaStart, kappaEnd);
 
     //compute the inter points
     const q0 = linearCombination([7 / 6, p2], [-1 / 3, p1], [1 / 3, r1], [-1 / 6, r2]);
@@ -179,11 +139,11 @@ export function splitInTwoWithCurvatures(curve: BezierCurve, kappaStart: number 
 }
 
 export function displayCurves(curve: BezierCurve, method: CurvatureMethod): BezierCurve[] {
-    if (method === CurvatureMethod.TANGENT || method === CurvatureMethod.LEAST_CHANGE) {
+    if (method === CurvatureMethod.C2_3SPLIT) {
         if (curve.curvatureEnd === null && curve.curvatureStart === null) {
             return [curve];
         }
-        return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd, method === CurvatureMethod.TANGENT);
+        return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
     }
     else if (method === CurvatureMethod.G2_2SPLIT) {
         const split = splitInTwoWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
