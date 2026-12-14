@@ -236,17 +236,15 @@
     }
     return [r1, p2];
   }
-  function splitWithCurvatures(curve, kappaStart, kappaEnd) {
+  function splitWithCurvatures(curve, kappaStart, kappaEnd, tangentMethod) {
     const { a, b, c, d } = curve;
     const lambda = state.lambda;
     const oneLambda = 1 - lambda;
-    const oldEndCurvature = curve.curvature(1);
-    const oldStartcurvature = curve.curvature(0);
     const p0 = a;
     const p1 = linearCombination([oneLambda, a], [lambda, b]);
     const r2 = linearCombination([lambda, c], [oneLambda, d]);
     const r3 = d;
-    const [r1, p2] = state.curvatureMethod === CurvatureMethod.TANGENT ? computeTangent(curve, kappaStart, kappaEnd) : computeLeastChange(curve, kappaStart, kappaEnd);
+    const [r1, p2] = tangentMethod ? computeTangent(curve, kappaStart, kappaEnd) : computeLeastChange(curve, kappaStart, kappaEnd);
     const q0 = linearCombination([7 / 6, p2], [-1 / 3, p1], [1 / 3, r1], [-1 / 6, r2]);
     const q3 = linearCombination([7 / 6, r1], [-1 / 3, r2], [1 / 3, p2], [-1 / 6, p1]);
     const q1 = linearCombination([2, q0], [-1, p2]);
@@ -257,11 +255,68 @@
       new BezierCurve(q3, r1, r2, r3)
     ];
   }
-  function displayCurves(curve) {
-    if (curve.curvatureEnd === null && curve.curvatureStart === null) {
-      return [curve];
+  var sub = (p, q) => ({ x: p.x - q.x, y: p.y - q.y });
+  var add = (p, q) => ({ x: p.x + q.x, y: p.y + q.y });
+  var mul = (p, f) => ({ x: p.x * f, y: p.y * f });
+  var cross = (p, q) => p.x * q.y - p.y * q.x;
+  var dot = (p, q) => p.x * q.x + p.y * q.y;
+  var J = (p) => ({ x: -p.y, y: p.x });
+  var toPoint = (p) => new Point(p.x, p.y);
+  function splitInTwoWithCurvatures(curve, kappaStart, kappaEnd) {
+    const { a, b, c, d } = curve;
+    const kappaA = kappaStart ?? curve.curvature(0);
+    const kappaD = kappaEnd ?? curve.curvature(1);
+    const p0 = a;
+    const p1 = linearCombination([1 / 2, a], [1 / 2, b]);
+    const p2Split = linearCombination([1 / 4, a], [1 / 2, b], [1 / 4, c]);
+    const kSplit = linearCombination([1 / 8, a], [3 / 8, b], [3 / 8, c], [1 / 8, d]);
+    const r1Split = linearCombination([1 / 4, b], [1 / 2, c], [1 / 4, d]);
+    const r2 = linearCombination([1 / 2, c], [1 / 2, d]);
+    const r3 = d;
+    const u = sub(p1, p0);
+    const v = sub(r3, r2);
+    const w = sub(r2, p1);
+    const Ka = mul(J(u), 1.5 * kappaA * Math.hypot(u.x, u.y));
+    const Kd = mul(J(v), 1.5 * kappaD * Math.hypot(v.x, v.y));
+    const aR = cross(v, w);
+    const aP = cross(u, w);
+    const c0 = cross(sub(Ka, Kd), w);
+    const norm2 = aP * aP + aR * aR;
+    const scale = dot(u, u) * dot(v, v) * dot(w, w);
+    if (norm2 <= 1e-18 * scale || scale === 0)
+      return null;
+    const alpha0 = -aP * c0 / norm2;
+    const beta0 = aR * c0 / norm2;
+    const p2_0 = add(add(Ka, p1), mul(u, alpha0));
+    const r1_0 = add(add(Kd, r2), mul(v, beta0));
+    const k_0 = mul(add(p2_0, r1_0), 1 / 2);
+    const dP = mul(u, aR);
+    const dR = mul(v, aP);
+    const dK = mul(add(dP, dR), 1 / 2);
+    const den = dot(dP, dP) + dot(dR, dR) + dot(dK, dK);
+    const sStar = -(dot(sub(p2_0, p2Split), dP) + dot(sub(r1_0, r1Split), dR) + dot(sub(k_0, kSplit), dK)) / den;
+    const p2 = add(p2_0, mul(dP, sStar));
+    const r1 = add(r1_0, mul(dR, sStar));
+    const k = toPoint(mul(add(p2, r1), 1 / 2));
+    return [
+      new BezierCurve(p0, p1, toPoint(p2), k),
+      new BezierCurve(k, toPoint(r1), r2, r3)
+    ];
+  }
+  function displayCurves(curve, method) {
+    if (method === CurvatureMethod.TANGENT || method === CurvatureMethod.LEAST_CHANGE) {
+      if (curve.curvatureEnd === null && curve.curvatureStart === null) {
+        return [curve];
+      }
+      return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd, method === CurvatureMethod.TANGENT);
+    } else if (method === CurvatureMethod.G2_2SPLIT) {
+      const split = splitInTwoWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
+      if (split === null) {
+        return [curve];
+      }
+      return split;
     }
-    return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd) ?? [curve];
+    return [curve];
   }
 
   // src/scripts/curvatureHandles.js
@@ -283,20 +338,24 @@
     const right = j < n ? j : -1;
     let point;
     let normal;
-    let realKappa;
+    let kappa;
     if (left !== -1) {
-      const pieces = displayCurves(state.curves[left]);
-      const last = pieces[pieces.length - 1];
       point = state.curves[left].d;
-      normal = last.normal(1);
-      realKappa = last.curvature(1);
+      normal = state.curves[left].normal(1);
+      if (state.curves[left].curvatureEnd === null) {
+        kappa = state.curves[left].curvature(1);
+      } else {
+        kappa = state.curves[left].curvatureEnd;
+      }
     } else {
-      const first = displayCurves(state.curves[right])[0];
       point = state.curves[right].a;
-      normal = first.normal(0);
-      realKappa = first.curvature(0);
+      normal = state.curves[right].normal(0);
+      if (state.curves[right].curvatureStart === null) {
+        kappa = state.curves[right].curvature(0);
+      } else {
+        kappa = state.curves[right].curvatureStart;
+      }
     }
-    const kappa = (left !== -1 ? state.curves[left].curvatureEnd : null) ?? (right !== -1 ? state.curves[right].curvatureStart : null) ?? realKappa;
     return { point, normal, kappa, left, right };
   }
   function handlePosition(j) {
@@ -347,9 +406,7 @@
   var pointColor = "black";
   var intermediatePointColor = "darkgrey";
   var pointSelectedColor = "blue";
-  var lineColor = "red";
-  var selectedCurveColor = "orange";
-  var lineWidth = 3;
+  var lineWidth = 2;
   function drawPointCircle(p, color, radius = pointRadius) {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -380,38 +437,32 @@
     }
   }
   function renderLines() {
-    const sizePoints = state.points.length;
     ctx.lineWidth = lineWidth / state.zoom;
-    ctx.strokeStyle = lineColor;
-    const selected = selectedCurveIndex();
-    const nextSelected = nextCurveIndex(selected);
-    const handleInfo = state.selectedCurvatureHandle !== -1 ? anchorInfo(state.selectedCurvatureHandle) : null;
-    for (const [i, curve] of state.curves.entries()) {
-      const highlighted = handleInfo ? i === handleInfo.left || i === handleInfo.right : i === selected || i === nextSelected;
-      ctx.strokeStyle = highlighted ? selectedCurveColor : lineColor;
-      for (const piece of displayCurves(curve)) {
-        ctx.beginPath();
-        ctx.moveTo(piece.a.x, piece.a.y);
-        ctx.bezierCurveTo(piece.b.x, piece.b.y, piece.c.x, piece.c.y, piece.d.x, piece.d.y);
-        ctx.stroke();
+    for (const opts of Object.values(state.displayState)) {
+      if (!opts.show)
+        continue;
+      for (const [i, curve] of state.curves.entries()) {
+        ctx.save();
+        if (opts.name === CurvatureMethod.ORIGINAL) {
+          ctx.setLineDash([6 / state.zoom, 4 / state.zoom]);
+          ctx.lineWidth = 1.5 / state.zoom;
+        }
+        ctx.strokeStyle = getColor(opts.name, false);
+        for (const piece of displayCurves(curve, opts.name)) {
+          ctx.beginPath();
+          ctx.moveTo(piece.a.x, piece.a.y);
+          ctx.bezierCurveTo(piece.b.x, piece.b.y, piece.c.x, piece.c.y, piece.d.x, piece.d.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (opts.showCurvature) {
+        renderCurvature(opts.name, getColor(opts.name, true));
+      }
+      if (opts.showSplit) {
+        renderSplitControlPoints(opts.name);
       }
     }
-  }
-  var originalCurveColor = "#2c3e5088";
-  function renderOriginalCurves() {
-    if (!state.visibleOriginalCurve)
-      return;
-    ctx.save();
-    ctx.strokeStyle = originalCurveColor;
-    ctx.lineWidth = 1.5 / state.zoom;
-    ctx.setLineDash([6 / state.zoom, 4 / state.zoom]);
-    for (const curve of state.curves) {
-      ctx.beginPath();
-      ctx.moveTo(curve.a.x, curve.a.y);
-      ctx.bezierCurveTo(curve.b.x, curve.b.y, curve.c.x, curve.c.y, curve.d.x, curve.d.y);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
   function drawSegment(first, second) {
     ctx.beginPath();
@@ -419,12 +470,11 @@
     ctx.lineTo(second.x, second.y);
     ctx.stroke();
   }
-  function renderCurvature() {
-    if (!state.visibleCurvature)
-      return;
+  function renderCurvature(method, strokeColor) {
+    ctx.save();
     const curvesSizs = state.curves.length;
     for (let i = 0; i < curvesSizs; i++) {
-      const pieces = displayCurves(state.curves[i]);
+      const pieces = displayCurves(state.curves[i], method);
       const pieceStep = state.stepSize * pieces.length;
       const outerPoints = [];
       ctx.strokeStyle = "grey";
@@ -443,7 +493,7 @@
       }
       if (outerPoints.length > 0) {
         ctx.beginPath();
-        ctx.strokeStyle = "blue";
+        ctx.strokeStyle = strokeColor;
         ctx.lineWidth = 2 / state.zoom;
         ctx.moveTo(outerPoints[0].x, outerPoints[0].y);
         for (let j = 1; j < outerPoints.length; j++) {
@@ -451,6 +501,35 @@
         }
         ctx.stroke();
       }
+    }
+    ctx.restore();
+  }
+  function renderSplitControlPoints(method) {
+    for (const curve of state.curves) {
+      if (curve.curvatureStart === null && curve.curvatureEnd === null)
+        continue;
+      const pieces = displayCurves(curve, method);
+      if (pieces.length < 2)
+        continue;
+      pieces.forEach((piece, i) => {
+        const color = getColor(method, true);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1 / state.zoom;
+        ctx.setLineDash([3 / state.zoom, 3 / state.zoom]);
+        ctx.beginPath();
+        ctx.moveTo(piece.a.x, piece.a.y);
+        ctx.lineTo(piece.b.x, piece.b.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(piece.c.x, piece.c.y);
+        ctx.lineTo(piece.d.x, piece.d.y);
+        ctx.stroke();
+        ctx.restore();
+        for (const p of [piece.a, piece.b, piece.c, piece.d]) {
+          drawPointCircle(p, color);
+        }
+      });
     }
   }
   var curvatureHandleColor = "green";
@@ -478,7 +557,14 @@
   var osculatingCircleColor = "purple";
   var maxOsculatingRadius = 1e5;
   function drawOsculatingCircle(piece, t) {
-    const k = piece.curvature(t);
+    let k;
+    if (t === 0 && piece.curvatureStart !== null) {
+      k = piece.curvatureStart;
+    } else if (t === 1 && piece.curvatureEnd !== null) {
+      k = piece.curvatureEnd;
+    } else {
+      k = piece.curvature(t);
+    }
     if (Math.abs(k) < 1 / maxOsculatingRadius)
       return;
     const p = piece.evaluate(t);
@@ -496,44 +582,10 @@
     ctx.strokeStyle = osculatingCircleColor;
     ctx.lineWidth = 1 / state.zoom;
     for (const curve of state.curves) {
-      const pieces = displayCurves(curve);
-      drawOsculatingCircle(pieces[0], 0);
-      drawOsculatingCircle(pieces[pieces.length - 1], 1);
+      drawOsculatingCircle(curve, 0);
+      drawOsculatingCircle(curve, 1);
     }
     ctx.restore();
-  }
-  var splitControlColors = ["#8e44ad", "#16a085", "#d35400"];
-  function renderSplitControlPoints() {
-    if (!state.visiblesSplitCurves)
-      return;
-    for (const curve of state.curves) {
-      if (curve.curvatureStart === null && curve.curvatureEnd === null)
-        continue;
-      const pieces = displayCurves(curve);
-      if (pieces.length < 2)
-        continue;
-      pieces.forEach((piece, i) => {
-        const color = splitControlColors[i % splitControlColors.length];
-        ctx.save();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1 / state.zoom;
-        ctx.setLineDash([3 / state.zoom, 3 / state.zoom]);
-        ctx.beginPath();
-        ctx.moveTo(piece.a.x, piece.a.y);
-        ctx.lineTo(piece.b.x, piece.b.y);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(piece.c.x, piece.c.y);
-        ctx.lineTo(piece.d.x, piece.d.y);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(piece.b.x, piece.b.y);
-        ctx.restore();
-        for (const p of [piece.a, piece.b, piece.c, piece.d]) {
-          drawPointCircle(p, color);
-        }
-      });
-    }
   }
   function renderDerivatives() {
     ctx.strokeStyle = "grey";
@@ -560,12 +612,9 @@
     ctx.scale(state.zoom, state.zoom);
     renderLines();
     renderDerivatives();
-    renderCurvature();
     renderCurvatureHandles();
     renderPoints();
-    renderSplitControlPoints();
     renderOsculatingCircles();
-    renderOriginalCurves();
     ctx.restore();
   }
 
@@ -585,11 +634,38 @@
   })(ContinuityMode || (ContinuityMode = {}));
   var CurvatureMethod;
   (function(CurvatureMethod2) {
+    CurvatureMethod2["ORIGINAL"] = "original";
+    CurvatureMethod2["C2_2SPLIT"] = "C2_2split";
+    CurvatureMethod2["G2_2SPLIT"] = "G2_2split";
     CurvatureMethod2["TANGENT"] = "tangent";
-    CurvatureMethod2["LEAST_CHANGE"] = "leastChange";
+    CurvatureMethod2["LEAST_CHANGE"] = "least_change";
   })(CurvatureMethod || (CurvatureMethod = {}));
+  var METHOD_RGB = {
+    [CurvatureMethod.ORIGINAL]: [71, 85, 105],
+    // slate
+    [CurvatureMethod.C2_2SPLIT]: [13, 148, 136],
+    // teal
+    [CurvatureMethod.G2_2SPLIT]: [124, 58, 237],
+    // violet
+    [CurvatureMethod.TANGENT]: [234, 88, 12],
+    // burnt orange
+    [CurvatureMethod.LEAST_CHANGE]: [219, 39, 119]
+    // magenta
+  };
+  function getColor(method, faded) {
+    const [r, g, b] = METHOD_RGB[method] ?? METHOD_RGB[CurvatureMethod.ORIGINAL];
+    return `rgba(${r}, ${g}, ${b}, ${faded ? 0.3 : 1})`;
+  }
+  function defaultDisplayOptions() {
+    return Object.fromEntries(Object.values(CurvatureMethod).map((method) => [method, {
+      name: method,
+      show: method === CurvatureMethod.LEAST_CHANGE,
+      showCurvature: false,
+      showSplit: false
+    }]));
+  }
   var state = {
-    curvatureMethod: CurvatureMethod.LEAST_CHANGE,
+    displayState: defaultDisplayOptions(),
     lambda: 0.33,
     mode: Mode.ADDING,
     continuityMode: ContinuityMode.NONE,
@@ -599,10 +675,7 @@
     hoveredPoint: -1,
     hoveredCurvatureHandle: -1,
     selectedCurvatureHandle: -1,
-    visibleCurvature: true,
-    visiblesSplitCurves: false,
     visibleOsculatingCircles: false,
-    visibleOriginalCurve: false,
     stepSize: 5e-3,
     curvatureScale: 1e4,
     curvatureSlide: 5e-3,
@@ -636,17 +709,6 @@
       pts.push(p);
     }
     return pts;
-  }
-  function curveIndexOfPoint(k) {
-    if (k < 0)
-      return -1;
-    if (k === 0)
-      return state.curves.length > 0 ? 0 : -1;
-    const i = Math.floor((k - 1) / 3);
-    return i < state.curves.length ? i : -1;
-  }
-  function selectedCurveIndex() {
-    return curveIndexOfPoint(state.selectedPoint);
   }
   function nextCurveIndex(i) {
     const n = state.curves.length;
@@ -785,14 +847,83 @@
     });
   }
   setupMode(state.mode);
-  var curvatureMethodSelect = document.getElementById("curvatureMethodSelect");
-  if (curvatureMethodSelect) {
-    curvatureMethodSelect.value = state.curvatureMethod;
-    curvatureMethodSelect.addEventListener("change", () => {
-      state.curvatureMethod = curvatureMethodSelect.value;
-      updateCurvatureLabel();
-      render();
-    });
+  var originalCurveCheckbox = document.getElementById("originalCurve");
+  var originalCurveCurvatureCheckbox = document.getElementById("originalCurveCurvature");
+  var g2Split2CurveCheckbox = document.getElementById("g2Split2Curve");
+  var g2Split2CurveCurvatureCheckbox = document.getElementById("g2Split2CurveCurvature");
+  var g2Split2CurveSplitCheckbox = document.getElementById("g2Split2CurveSplit");
+  var c2Split2CurveCheckbox = document.getElementById("c2Split2Curve");
+  var c2Split2CurveCurvatureCheckbox = document.getElementById("c2Split2CurveCurvature");
+  var c2Split2CurveSplitCheckbox = document.getElementById("c2Split2CurveSplit");
+  var c2Split3CurveCheckbox = document.getElementById("c2Split3Curve");
+  var c2Split3CurveCurvatureCheckbox = document.getElementById("c2Split3CurveCurvature");
+  var c2Split3CurveSplitCheckbox = document.getElementById("c2Split3CurveSplit");
+  var c2Split3TangentCurveCheckbox = document.getElementById("c2Split3TangentCurve");
+  var c2Split3TangentCurveCurvatureCheckbox = document.getElementById("c2Split3TangentCurveCurvature");
+  var c2Split3TangentCurveSplitCheckbox = document.getElementById("c2Split3TangentCurveSplit");
+  function mapElementToCurvatureMethod(element) {
+    switch (element.id) {
+      case "originalCurve":
+      case "originalCurveCurvature":
+        return CurvatureMethod.ORIGINAL;
+      case "g2Split2Curve":
+      case "g2Split2CurveCurvature":
+      case "g2Split2CurveSplit":
+        return CurvatureMethod.G2_2SPLIT;
+      case "c2Split2Curve":
+      case "c2Split2CurveCurvature":
+      case "c2Split2CurveSplit":
+        return CurvatureMethod.C2_2SPLIT;
+      case "c2Split3Curve":
+      case "c2Split3CurveCurvature":
+      case "c2Split3CurveSplit":
+        return CurvatureMethod.LEAST_CHANGE;
+      case "c2Split3TangentCurve":
+      case "c2Split3TangentCurveCurvature":
+      case "c2Split3TangentCurveSplit":
+        return CurvatureMethod.TANGENT;
+      default:
+        return CurvatureMethod.ORIGINAL;
+    }
+  }
+  for (const checkbox of [originalCurveCheckbox, g2Split2CurveCheckbox, c2Split2CurveCheckbox, c2Split3CurveCheckbox, c2Split3TangentCurveCheckbox]) {
+    if (checkbox) {
+      checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].show;
+      checkbox.addEventListener("change", () => {
+        state.displayState[mapElementToCurvatureMethod(checkbox)].show = checkbox.checked;
+        const correspondingCurvatureCheckbox = document.getElementById(checkbox.id + "Curvature");
+        const correspondingSplitCheckbox = document.getElementById(checkbox.id + "Split");
+        if (correspondingCurvatureCheckbox)
+          correspondingCurvatureCheckbox.disabled = !checkbox.checked;
+        if (correspondingSplitCheckbox)
+          correspondingSplitCheckbox.disabled = !checkbox.checked;
+        render();
+      });
+    }
+  }
+  for (const checkbox of [originalCurveCurvatureCheckbox, g2Split2CurveCurvatureCheckbox, c2Split2CurveCurvatureCheckbox, c2Split3CurveCurvatureCheckbox, c2Split3TangentCurveCurvatureCheckbox]) {
+    if (checkbox) {
+      checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].showCurvature;
+      if (!state.displayState[mapElementToCurvatureMethod(checkbox)].show) {
+        checkbox.disabled = true;
+      }
+      checkbox.addEventListener("change", () => {
+        state.displayState[mapElementToCurvatureMethod(checkbox)].showCurvature = checkbox.checked;
+        render();
+      });
+    }
+  }
+  for (const checkbox of [g2Split2CurveSplitCheckbox, c2Split2CurveSplitCheckbox, c2Split3CurveSplitCheckbox, c2Split3TangentCurveSplitCheckbox]) {
+    if (checkbox) {
+      checkbox.checked = state.displayState[mapElementToCurvatureMethod(checkbox)].showSplit;
+      if (!state.displayState[mapElementToCurvatureMethod(checkbox)].show) {
+        checkbox.disabled = true;
+      }
+      checkbox.addEventListener("change", () => {
+        state.displayState[mapElementToCurvatureMethod(checkbox)].showSplit = checkbox.checked;
+        render();
+      });
+    }
   }
   var clearButton = document.getElementById("clearButton");
   if (clearButton) {
@@ -814,7 +945,7 @@
     const newValue = parseFloat(stepSizeSlider.value);
     state.stepSize = newValue;
   }
-  if (stepSizeSlider && state.visibleCurvature) {
+  if (stepSizeSlider) {
     stepSizeSlider.addEventListener("input", () => {
       modifyStepSizeSlider();
       render();
@@ -825,31 +956,9 @@
     const newValue = parseFloat(scaleSlider.value);
     state.curvatureScale = newValue;
   }
-  if (scaleSlider && state.visibleCurvature) {
+  if (scaleSlider) {
     scaleSlider.addEventListener("input", () => {
       modifyScaleSlider();
-      render();
-    });
-  }
-  var checkVisible = document.getElementById("checkVisible");
-  if (checkVisible) {
-    checkVisible.checked = state.visibleCurvature;
-    checkVisible.addEventListener("change", () => {
-      state.visibleCurvature = checkVisible.checked;
-      if (state.visibleCurvature) {
-        stepSizeSlider.disabled = false;
-      } else {
-        stepSizeSlider.disabled = true;
-      }
-      modifyStepSizeSlider();
-      render();
-    });
-  }
-  var checkIntermediate = document.getElementById("checkIntermediate");
-  if (checkIntermediate) {
-    checkIntermediate.checked = state.visiblesSplitCurves;
-    checkIntermediate.addEventListener("change", () => {
-      state.visiblesSplitCurves = checkIntermediate.checked;
       render();
     });
   }
@@ -858,14 +967,6 @@
     checkOsculating.checked = state.visibleOsculatingCircles;
     checkOsculating.addEventListener("change", () => {
       state.visibleOsculatingCircles = checkOsculating.checked;
-      render();
-    });
-  }
-  var checkOriginalCurve = document.getElementById("checkOriginalCurve");
-  if (checkOriginalCurve) {
-    checkOriginalCurve.checked = state.visibleOriginalCurve;
-    checkOriginalCurve.addEventListener("change", () => {
-      state.visibleOriginalCurve = checkOriginalCurve.checked;
       render();
     });
   }
@@ -933,9 +1034,7 @@
 
   // src/scripts/controls.js
   window.addEventListener("keydown", (event) => {
-    if (event.code === "KeyV")
-      state.visibleCurvature = !state.visibleCurvature;
-    else if (event.code === "KeyA")
+    if (event.code === "KeyA")
       setupMode(Mode.ADDING);
     else if (event.code === "KeyM" || event.code === "KeyE")
       setupMode(Mode.MOVING);
@@ -944,14 +1043,6 @@
     else if (event.code === "KeyR") {
       state.zoom = 1;
       state.pan = { x: 0, y: 0 };
-      render();
-    } else if (event.code === "KeyC") {
-      state.visibleCurvature = !state.visibleCurvature;
-      document.getElementById("checkVisible").checked = state.visibleCurvature;
-      render();
-    } else if (event.code === "KeyS") {
-      state.visiblesSplitCurves = !state.visiblesSplitCurves;
-      document.getElementById("checkIntermediate").checked = state.visiblesSplitCurves;
       render();
     } else if (event.code === "KeyO") {
       state.visibleOsculatingCircles = !state.visibleOsculatingCircles;
