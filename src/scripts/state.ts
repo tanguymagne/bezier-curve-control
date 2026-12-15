@@ -62,6 +62,7 @@ export const state = {
         [CurvatureMethod.C2_3SPLIT]: displayOptions(false),
     } as Record<CurvatureMethod, DisplayOptions>,
     showOsculatingCircles: false,
+    showGrid: true,
     stepSize: 0.005,            // sampling step of the curvature comb
     curvatureScale: 10000,      // length of the comb for a unit curvature
 

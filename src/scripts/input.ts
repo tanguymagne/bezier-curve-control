@@ -185,6 +185,10 @@ function onKeyDown(event: KeyboardEvent): void {
             state.showOsculatingCircles = !state.showOsculatingCircles;
             refresh();
             break;
+        case "KeyG":
+            state.showGrid = !state.showGrid;
+            refresh();
+            break;
     }
 }
 

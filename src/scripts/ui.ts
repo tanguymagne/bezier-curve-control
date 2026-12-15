@@ -13,6 +13,7 @@ const editButton = byId("editMode");
 const c1Button = byId("computeC1");
 const g1Button = byId("computeG1");
 const osculatingCheckbox = byId<HTMLInputElement>("checkOsculating");
+const gridCheckbox = byId<HTMLInputElement>("checkGrid");
 const curvatureLabel = byId("curvatureCurve");
 const curvatureValue = byId("curvatureValue");
 
@@ -34,6 +35,7 @@ export function refresh(): void {
     c1Button.classList.toggle("btn-selected", state.continuity === Continuity.C1);
     g1Button.classList.toggle("btn-selected", state.continuity === Continuity.G1);
     osculatingCheckbox.checked = state.showOsculatingCircles;
+    gridCheckbox.checked = state.showGrid;
 
     for (const { options, checkboxes } of curveRows) {
         for (const { input, option } of checkboxes) {
@@ -93,6 +95,10 @@ export function setupUI(): void {
     setupSlider("stepSizeSlider", "stepSizeValue", "stepSize", 4);
     osculatingCheckbox.addEventListener("change", () => {
         state.showOsculatingCircles = osculatingCheckbox.checked;
+        refresh();
+    });
+    gridCheckbox.addEventListener("change", () => {
+        state.showGrid = gridCheckbox.checked;
         refresh();
     });
 

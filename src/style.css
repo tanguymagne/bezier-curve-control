@@ -202,6 +202,11 @@ input[type="checkbox"] {
     user-select: none;
 }
 
+.checkbox-row {
+    display: flex;
+    justify-content: space-between;
+}
+
 .checkbox-label:has(input:disabled) {
     opacity: 0.45;
     cursor: not-allowed;

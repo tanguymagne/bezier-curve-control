@@ -95,6 +95,7 @@
       ["c2-split3" /* C2_3SPLIT */]: displayOptions(false)
     },
     showOsculatingCircles: false,
+    showGrid: true,
     stepSize: 5e-3,
     // sampling step of the curvature comb
     curvatureScale: 1e4,
@@ -339,7 +340,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, width, height);
-    renderGrid(width, height);
+    if (state.showGrid) renderGrid(width, height);
     ctx.save();
     ctx.translate(state.pan.x, state.pan.y);
     ctx.scale(state.zoom, state.zoom);
@@ -514,8 +515,10 @@
     }
   }
   function renderOsculatingCircles() {
+    const path = selectedPath();
+    if (!path) return;
     setStroke(theme.osculating, 1);
-    for (const curve of allCurves()) {
+    for (const curve of path.curves) {
       renderOsculatingCircle(curve, 0);
       renderOsculatingCircle(curve, 1);
     }
@@ -689,6 +692,7 @@
   var c1Button = byId("computeC1");
   var g1Button = byId("computeG1");
   var osculatingCheckbox = byId("checkOsculating");
+  var gridCheckbox = byId("checkGrid");
   var curvatureLabel = byId("curvatureCurve");
   var curvatureValue = byId("curvatureValue");
   var curveRows = [...document.querySelectorAll(".curve-table [data-method]")].map((row) => ({
@@ -706,6 +710,7 @@
     c1Button.classList.toggle("btn-selected", state.continuity === "C1" /* C1 */);
     g1Button.classList.toggle("btn-selected", state.continuity === "G1" /* G1 */);
     osculatingCheckbox.checked = state.showOsculatingCircles;
+    gridCheckbox.checked = state.showGrid;
     for (const { options, checkboxes } of curveRows) {
       for (const { input, option } of checkboxes) {
         input.checked = options[option];
@@ -754,6 +759,10 @@
     setupSlider("stepSizeSlider", "stepSizeValue", "stepSize", 4);
     osculatingCheckbox.addEventListener("change", () => {
       state.showOsculatingCircles = osculatingCheckbox.checked;
+      refresh();
+    });
+    gridCheckbox.addEventListener("change", () => {
+      state.showGrid = gridCheckbox.checked;
       refresh();
     });
     byId("newCurveButton").addEventListener("click", () => {
@@ -918,6 +927,10 @@
         break;
       case "KeyO":
         state.showOsculatingCircles = !state.showOsculatingCircles;
+        refresh();
+        break;
+      case "KeyG":
+        state.showGrid = !state.showGrid;
         refresh();
         break;
     }

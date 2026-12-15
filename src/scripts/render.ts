@@ -31,7 +31,7 @@ export function render(): void {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, width, height);
-    renderGrid(width, height);
+    if (state.showGrid) renderGrid(width, height);
 
     // From here on, coordinates are in world units and sizes go through px().
     ctx.save();
@@ -252,8 +252,11 @@ function renderPoints(): void {
 
 // Osculating circles at both ends of every Bezier curve
 function renderOsculatingCircles(): void {
+    const path = selectedPath();
+    if (!path) return;
+
     setStroke(theme.osculating, 1);
-    for (const curve of allCurves()) {
+    for (const curve of path.curves) {
         renderOsculatingCircle(curve, 0);
         renderOsculatingCircle(curve, 1);
     }
