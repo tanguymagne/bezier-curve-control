@@ -1,12 +1,12 @@
 (() => {
-  // src/scripts/vec2.js
+  // src/scripts/vec2.ts
   var Vec2 = class _Vec2 {
-    x;
-    y;
     constructor(x, y) {
       this.x = x;
       this.y = y;
     }
+    x;
+    y;
     // Weighted sum of points: combine([w0, p0], [w1, p1], ...)
     static combine(...terms) {
       let x = 0, y = 0;
@@ -55,31 +55,20 @@
     }
   };
 
-  // src/scripts/state.js
-  var Mode;
-  (function(Mode2) {
-    Mode2["ADD"] = "add";
-    Mode2["EDIT"] = "edit";
-  })(Mode || (Mode = {}));
-  var Continuity;
-  (function(Continuity2) {
-    Continuity2["NONE"] = "none";
-    Continuity2["G1"] = "G1";
-    Continuity2["C1"] = "C1";
-  })(Continuity || (Continuity = {}));
-  var CurvatureMethod;
-  (function(CurvatureMethod2) {
-    CurvatureMethod2["ORIGINAL"] = "original";
-    CurvatureMethod2["C2_2SPLIT"] = "c2-split2";
-    CurvatureMethod2["G2_2SPLIT"] = "g2-split2";
-    CurvatureMethod2["C2_3SPLIT"] = "c2-split3";
-  })(CurvatureMethod || (CurvatureMethod = {}));
+  // src/scripts/state.ts
+  var CurvatureMethod = /* @__PURE__ */ ((CurvatureMethod3) => {
+    CurvatureMethod3["ORIGINAL"] = "original";
+    CurvatureMethod3["C2_2SPLIT"] = "c2-split2";
+    CurvatureMethod3["G2_2SPLIT"] = "g2-split2";
+    CurvatureMethod3["C2_3SPLIT"] = "c2-split3";
+    return CurvatureMethod3;
+  })(CurvatureMethod || {});
   function displayOptions(show) {
     return { show, showComb: false, showSplits: false };
   }
   var state = {
-    mode: Mode.ADD,
-    continuity: Continuity.NONE,
+    mode: "add" /* ADD */,
+    continuity: "none" /* NONE */,
     // Consecutive curves share their joint: curves[i].d === curves[i + 1].a
     curves: [],
     // Points added since the last complete curve
@@ -90,10 +79,10 @@
     selectedHandle: -1,
     hoveredHandle: -1,
     display: {
-      [CurvatureMethod.ORIGINAL]: displayOptions(true),
-      [CurvatureMethod.C2_2SPLIT]: displayOptions(false),
-      [CurvatureMethod.G2_2SPLIT]: displayOptions(true),
-      [CurvatureMethod.C2_3SPLIT]: displayOptions(false)
+      ["original" /* ORIGINAL */]: displayOptions(true),
+      ["c2-split2" /* C2_2SPLIT */]: displayOptions(false),
+      ["g2-split2" /* G2_2SPLIT */]: displayOptions(true),
+      ["c2-split3" /* C2_3SPLIT */]: displayOptions(false)
     },
     showOsculatingCircles: false,
     stepSize: 5e-3,
@@ -122,8 +111,14 @@
     state.pan = new Vec2(0, 0);
   }
 
-  // src/scripts/bezierCurve.js
+  // src/scripts/bezierCurve.ts
   var BezierCurve = class {
+    constructor(a, b, c, d) {
+      this.a = a;
+      this.b = b;
+      this.c = c;
+      this.d = d;
+    }
     a;
     b;
     c;
@@ -131,30 +126,29 @@
     // Curvature imposed by the user at a (t = 0) and d (t = 1); null keeps the natural one.
     curvatureStart = null;
     curvatureEnd = null;
-    constructor(a, b, c, d) {
-      this.a = a;
-      this.b = b;
-      this.c = c;
-      this.d = d;
-    }
     evaluate(t) {
       const s = 1 - t;
       return Vec2.combine([s * s * s, this.a], [3 * s * s * t, this.b], [3 * s * t * t, this.c], [t * t * t, this.d]);
     }
     firstDerivative(t) {
       const s = 1 - t;
-      return Vec2.combine([3 * s * s, this.b.sub(this.a)], [6 * s * t, this.c.sub(this.b)], [3 * t * t, this.d.sub(this.c)]);
+      return Vec2.combine(
+        [3 * s * s, this.b.sub(this.a)],
+        [6 * s * t, this.c.sub(this.b)],
+        [3 * t * t, this.d.sub(this.c)]
+      );
     }
     secondDerivative(t) {
-      return Vec2.combine([6 * (1 - t), Vec2.combine([1, this.c], [-2, this.b], [1, this.a])], [6 * t, Vec2.combine([1, this.d], [-2, this.c], [1, this.b])]);
+      return Vec2.combine(
+        [6 * (1 - t), Vec2.combine([1, this.c], [-2, this.b], [1, this.a])],
+        [6 * t, Vec2.combine([1, this.d], [-2, this.c], [1, this.b])]
+      );
     }
     tangent(t) {
       const derivative = this.firstDerivative(t);
       if (derivative.norm() === 0) {
-        if (t === 0)
-          return this.tangent(1e-4);
-        if (t === 1)
-          return this.tangent(0.9999);
+        if (t === 0) return this.tangent(1e-4);
+        if (t === 1) return this.tangent(0.9999);
       }
       return derivative.normalize();
     }
@@ -175,14 +169,13 @@
     }
   };
 
-  // src/scripts/splits.js
+  // src/scripts/splits.ts
   function displayCurves(curve, method) {
-    if (curve.curvatureStart === null && curve.curvatureEnd === null)
-      return [curve];
+    if (curve.curvatureStart === null && curve.curvatureEnd === null) return [curve];
     switch (method) {
-      case CurvatureMethod.C2_3SPLIT:
+      case "c2-split3" /* C2_3SPLIT */:
         return splitInThree(curve);
-      case CurvatureMethod.G2_2SPLIT:
+      case "g2-split2" /* G2_2SPLIT */:
         return splitInTwo(curve) ?? [curve];
       default:
         return [curve];
@@ -226,8 +219,7 @@
     const c0 = Ka.sub(Kd).cross(w);
     const norm2 = aP * aP + aR * aR;
     const scale = u.dot(u) * v.dot(v) * w.dot(w);
-    if (norm2 <= 1e-18 * scale || scale === 0)
-      return null;
+    if (norm2 <= 1e-18 * scale || scale === 0) return null;
     const p2Start = Ka.add(p1).add(u.scale(-aP * c0 / norm2));
     const r1Start = Kd.add(r2).add(v.scale(aR * c0 / norm2));
     const kStart = Vec2.midpoint(p2Start, r1Start);
@@ -247,11 +239,10 @@
     return tangent.perp().scale(1.5 * curvature * tangent.norm());
   }
 
-  // src/scripts/anchors.js
+  // src/scripts/anchors.ts
   function getAnchors() {
     const { curves } = state;
-    if (curves.length === 0)
-      return [];
+    if (curves.length === 0) return [];
     const anchors = curves.map((curve, j) => {
       const before = j > 0 ? curves[j - 1] : isClosed() ? curves.at(-1) : void 0;
       return before ? anchorAtEnd(before, curve) : {
@@ -280,22 +271,18 @@
   }
   function dragHandle(anchor, cursor) {
     const curvature = -cursor.sub(anchor.point).dot(anchor.normal) / state.curvatureScale;
-    if (anchor.before)
-      anchor.before.curvatureEnd = curvature;
-    if (anchor.after)
-      anchor.after.curvatureStart = curvature;
+    if (anchor.before) anchor.before.curvatureEnd = curvature;
+    if (anchor.after) anchor.after.curvatureStart = curvature;
   }
   function selectedAnchorIndex() {
-    if (state.selectedHandle !== -1)
-      return state.selectedHandle;
+    if (state.selectedHandle !== -1) return state.selectedHandle;
     const k = state.selectedPoint;
     const last = 3 * state.curves.length;
-    if (last === 0 || k < 0 || k > last || k % 3 !== 0)
-      return -1;
+    if (last === 0 || k < 0 || k > last || k % 3 !== 0) return -1;
     return isClosed() && k === last ? 0 : k / 3;
   }
 
-  // src/scripts/theme.js
+  // src/scripts/theme.ts
   var rootStyle = getComputedStyle(document.documentElement);
   function cssColor(name) {
     return rootStyle.getPropertyValue(name).trim();
@@ -314,7 +301,7 @@
     return curveColors.get(method) + Math.round(alpha * 255).toString(16).padStart(2, "0");
   }
 
-  // src/scripts/render.js
+  // src/scripts/render.ts
   var canvas = document.getElementById("mainCanvas");
   var ctx = canvas.getContext("2d");
   var gridStep = 20;
@@ -338,17 +325,13 @@
     ctx.translate(state.pan.x, state.pan.y);
     ctx.scale(state.zoom, state.zoom);
     ctx.lineJoin = "round";
-    if (state.showOsculatingCircles)
-      renderOsculatingCircles();
+    if (state.showOsculatingCircles) renderOsculatingCircles();
     for (const method of Object.values(CurvatureMethod)) {
       const options = state.display[method];
-      if (!options.show)
-        continue;
+      if (!options.show) continue;
       renderCurves(method);
-      if (options.showComb)
-        renderCombs(method);
-      if (options.showSplits)
-        renderSplits(method);
+      if (options.showComb) renderCombs(method);
+      if (options.showSplits) renderSplits(method);
     }
     renderTangents();
     renderCurvatureHandles();
@@ -381,10 +364,8 @@
   }
   function renderGrid(width, height) {
     let step = gridStep * state.zoom;
-    while (step < 10)
-      step *= gridMajorEvery;
-    while (step >= 10 * gridMajorEvery)
-      step /= gridMajorEvery;
+    while (step < 10) step *= gridMajorEvery;
+    while (step >= 10 * gridMajorEvery) step /= gridMajorEvery;
     ctx.lineWidth = 1;
     for (const major of [false, true]) {
       ctx.strokeStyle = major ? theme.gridMajor : theme.gridMinor;
@@ -410,7 +391,7 @@
     return lines;
   }
   function renderCurves(method) {
-    if (method === CurvatureMethod.ORIGINAL) {
+    if (method === "original" /* ORIGINAL */) {
       setStroke(curveColor(method), 1.5, [6, 4]);
     } else {
       setStroke(curveColor(method), 2.5);
@@ -446,13 +427,11 @@
     setStroke(color, 1, [3, 3]);
     for (const curve of state.curves) {
       const pieces = displayCurves(curve, method);
-      if (pieces.length === 1)
-        continue;
+      if (pieces.length === 1) continue;
       for (const { a, b, c, d } of pieces) {
         strokePolyline(a, b);
         strokePolyline(c, d);
-        for (const p of [a, b, c, d])
-          fillDisc(p, 3, color);
+        for (const p of [a, b, c, d]) fillDisc(p, 3, color);
       }
     }
   }
@@ -464,8 +443,7 @@
     }
     const last = state.curves.at(-1);
     const [start, handle] = last ? [last.d, ...state.pendingPoints] : state.pendingPoints;
-    if (handle)
-      strokePolyline(start, handle);
+    if (handle) strokePolyline(start, handle);
   }
   function renderCurvatureHandles() {
     getAnchors().forEach((anchor, j) => {
@@ -515,29 +493,26 @@
   }
   function renderOsculatingCircle(curve, t) {
     const radius = 1 / curve.targetCurvature(t);
-    if (Math.abs(radius) > maxOsculatingRadius)
-      return;
+    if (Math.abs(radius) > maxOsculatingRadius) return;
     const center = curve.evaluate(t).add(curve.normal(t).scale(radius));
     strokeCircle(center, Math.abs(radius));
     fillDisc(center, 2, theme.osculating);
   }
 
-  // src/scripts/continuity.js
+  // src/scripts/continuity.ts
   function ensureContinuity() {
-    if (state.continuity === Continuity.NONE)
-      return;
+    if (state.continuity === "none" /* NONE */) return;
     const { curves } = state;
     for (let i = 0; i < curves.length; i++) {
       const isLast = i === curves.length - 1;
-      if (isLast && !isClosed())
-        continue;
+      if (isLast && !isClosed()) continue;
       const joint = curves[i].d;
       const before = curves[i].c;
       const after = curves[isLast ? 0 : i + 1].b;
       const direction = joint.sub(before).normalize().add(after.sub(joint).normalize()).normalize();
       let lengthBefore = joint.distanceTo(before);
       let lengthAfter = joint.distanceTo(after);
-      if (state.continuity === Continuity.C1) {
+      if (state.continuity === "C1" /* C1 */) {
         lengthBefore = lengthAfter = (lengthBefore + lengthAfter) / 2;
       }
       before.moveTo(joint.sub(direction.scale(lengthBefore)));
@@ -545,11 +520,9 @@
     }
   }
   function alignOppositeHandle(k) {
-    if (state.continuity === Continuity.NONE)
-      return;
+    if (state.continuity === "none" /* NONE */) return;
     const last = 3 * state.curves.length;
-    if (k > last)
-      return;
+    if (k > last) return;
     const jointIndex = k % 3 === 1 ? k - 1 : k + 1;
     let oppositeIndex = 2 * jointIndex - k;
     if (isClosed()) {
@@ -561,7 +534,7 @@
     const joint = points[jointIndex];
     const opposite = points[oppositeIndex];
     const direction = joint.sub(points[k]);
-    if (state.continuity === Continuity.C1) {
+    if (state.continuity === "C1" /* C1 */) {
       opposite.moveTo(joint.add(direction));
     } else if (direction.norm() > 1e-6) {
       const length = joint.distanceTo(opposite);
@@ -569,7 +542,7 @@
     }
   }
 
-  // src/scripts/editing.js
+  // src/scripts/editing.ts
   function addPoint(point) {
     state.pendingPoints.push(point);
     const previous = state.curves.at(-1);
@@ -616,7 +589,7 @@
     resetView();
   }
 
-  // src/scripts/ui.js
+  // src/scripts/ui.ts
   function byId(id) {
     return document.getElementById(id);
   }
@@ -636,16 +609,15 @@
   }));
   function refresh() {
     canvas.dataset.mode = state.mode;
-    addButton.classList.toggle("btn-selected", state.mode === Mode.ADD);
-    editButton.classList.toggle("btn-selected", state.mode === Mode.EDIT);
-    c1Button.classList.toggle("btn-selected", state.continuity === Continuity.C1);
-    g1Button.classList.toggle("btn-selected", state.continuity === Continuity.G1);
+    addButton.classList.toggle("btn-selected", state.mode === "add" /* ADD */);
+    editButton.classList.toggle("btn-selected", state.mode === "edit" /* EDIT */);
+    c1Button.classList.toggle("btn-selected", state.continuity === "C1" /* C1 */);
+    g1Button.classList.toggle("btn-selected", state.continuity === "G1" /* G1 */);
     osculatingCheckbox.checked = state.showOsculatingCircles;
     for (const { options, checkboxes } of curveRows) {
       for (const { input, option } of checkboxes) {
         input.checked = options[option];
-        if (option !== "show")
-          input.disabled = !options.show;
+        if (option !== "show") input.disabled = !options.show;
       }
     }
     const j = selectedAnchorIndex();
@@ -658,7 +630,7 @@
     refresh();
   }
   function toggleContinuity(continuity) {
-    state.continuity = state.continuity === continuity ? Continuity.NONE : continuity;
+    state.continuity = state.continuity === continuity ? "none" /* NONE */ : continuity;
     ensureContinuity();
     refresh();
   }
@@ -674,10 +646,10 @@
     });
   }
   function setupUI() {
-    addButton.addEventListener("click", () => setMode(Mode.ADD));
-    editButton.addEventListener("click", () => setMode(Mode.EDIT));
-    c1Button.addEventListener("click", () => toggleContinuity(Continuity.C1));
-    g1Button.addEventListener("click", () => toggleContinuity(Continuity.G1));
+    addButton.addEventListener("click", () => setMode("add" /* ADD */));
+    editButton.addEventListener("click", () => setMode("edit" /* EDIT */));
+    c1Button.addEventListener("click", () => toggleContinuity("C1" /* C1 */));
+    g1Button.addEventListener("click", () => toggleContinuity("G1" /* G1 */));
     for (const { options, checkboxes } of curveRows) {
       for (const { input, option } of checkboxes) {
         input.addEventListener("change", () => {
@@ -708,7 +680,7 @@
     refresh();
   }
 
-  // src/scripts/input.js
+  // src/scripts/input.ts
   var hitRadius = 8;
   var minZoom = 0.05;
   var maxZoom = 30;
@@ -760,7 +732,7 @@
     const isPan = event.button === 1 || event.button === 2 || isLeft && event.altKey;
     if (isPan) {
       setDrag({ kind: "pan", from: screenPosition(event) });
-    } else if (isLeft && state.mode === Mode.ADD) {
+    } else if (isLeft && state.mode === "add" /* ADD */) {
       addPointAt(worldPosition(event));
     } else if (isLeft) {
       grab(worldPosition(event));
@@ -798,24 +770,21 @@
     const position = screenPosition(event);
     state.pan = position.sub(position.sub(state.pan).scale(zoom / state.zoom));
     state.zoom = zoom;
-    if (!drag)
-      updateHover(worldPosition(event));
+    if (!drag) updateHover(worldPosition(event));
     refresh();
   }
   function onKeyDown(event) {
-    if (event.ctrlKey || event.metaKey || event.altKey)
-      return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     switch (event.code) {
       case "KeyA":
-        setMode(Mode.ADD);
+        setMode("add" /* ADD */);
         break;
       case "KeyE":
       case "KeyM":
-        setMode(Mode.EDIT);
+        setMode("edit" /* EDIT */);
         break;
       case "KeyD":
-        if (drag)
-          return;
+        if (drag) return;
         removeLast();
         refresh();
         break;
@@ -839,7 +808,7 @@
     window.addEventListener("keydown", onKeyDown);
   }
 
-  // src/scripts/main.js
+  // src/scripts/main.ts
   setupUI();
   setupInput();
 })();
