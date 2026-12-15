@@ -1,8 +1,9 @@
-import { state, Mode, Continuity, CurvatureMethod, DisplayOptions } from "./state.js";
+import { state, Mode, Continuity, CurvatureMethod, DisplayOptions, fitView } from "./state.js";
 import { canvas, render, resizeCanvas, exportSvg } from "./render.js";
 import { ensureContinuity } from "./continuity.js";
 import { getAnchors, selectedAnchor } from "./anchors.js";
-import { removeLast, clearAll, deselectPath } from "./editing.js";
+import { removeLast, clearAll, deselectPath, addPaths } from "./editing.js";
+import { importSvg } from "./svgImport.js";
 
 // Saves the canvas, exactly as displayed, to an SVG file
 function downloadSvg(): void {
@@ -12,6 +13,23 @@ function downloadSvg(): void {
     link.download = "bezier-curves.svg";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url)); // once the download has started
+}
+
+// Adds the curves of an SVG file, and shows them if they are out of view
+async function importFile(file: File): Promise<void> {
+    try {
+        const paths = importSvg(await file.text());
+        if (paths.length === 0) {
+            alert(`No line or Bézier curve found in ${file.name}.`);
+            return;
+        }
+        addPaths(paths);
+        const { width, height } = canvas.getBoundingClientRect();
+        fitView(paths.flatMap(path => path.points()), width, height);
+        refresh();
+    } catch (error) {
+        alert(`Could not import ${file.name}: ${error instanceof Error ? error.message : error}`);
+    }
 }
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -125,6 +143,13 @@ export function setupUI(): void {
         refresh();
     });
     byId("exportButton").addEventListener("click", downloadSvg);
+    const importInput = byId<HTMLInputElement>("importInput");
+    byId("importButton").addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", () => {
+        const file = importInput.files?.[0];
+        importInput.value = ""; // so that the same file can be imported again
+        if (file) importFile(file);
+    });
 
     window.addEventListener("resize", () => {
         resizeCanvas();

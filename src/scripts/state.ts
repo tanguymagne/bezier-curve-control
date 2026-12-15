@@ -82,7 +82,27 @@ export function clearSelection(): void {
     state.hoveredPath = -1;
 }
 
+export const minZoom = 0.05;
+export const maxZoom = 30;
+
 export function resetView(): void {
     state.zoom = 1;
     state.pan = new Vec2(0, 0);
+}
+
+// If some points are outside a view of width x height pixels, zooms and pans
+// so that they all fit in it, with a margin.
+export function fitView(points: Vec2[], width: number, height: number): void {
+    const toScreen = (p: Vec2) => p.scale(state.zoom).add(state.pan);
+    const inView = points.map(toScreen).every(p => p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
+    if (points.length === 0 || inView) return;
+
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    const min = new Vec2(Math.min(...xs), Math.min(...ys));
+    const max = new Vec2(Math.max(...xs), Math.max(...ys));
+    const margin = 40;
+    const size = max.sub(min);
+    const zoom = Math.min((width - 2 * margin) / size.x, (height - 2 * margin) / size.y);
+    state.zoom = Math.min(Math.max(zoom, minZoom), maxZoom); // Infinity for a single point
+    state.pan = new Vec2(width / 2, height / 2).sub(Vec2.midpoint(min, max).scale(state.zoom));
 }

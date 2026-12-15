@@ -1,6 +1,6 @@
 // Mouse and keyboard interactions with the canvas.
 
-import { state, Mode, CurvatureMethod, PointRef, pointAt, resetView } from "./state.js";
+import { state, Mode, CurvatureMethod, PointRef, pointAt, resetView, minZoom, maxZoom } from "./state.js";
 import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { canvas } from "./render.js";
@@ -10,8 +10,6 @@ import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition, dragHandle } from "./anchors.js";
 
 const hitRadius = 8; // in pixels
-const minZoom = 0.05;
-const maxZoom = 30;
 
 type Drag =
     | { kind: "pan", from: Vec2 }                       // last cursor position, on screen

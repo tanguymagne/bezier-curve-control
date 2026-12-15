@@ -11,11 +11,7 @@
     <canvas id="mainCanvas" tabindex="0"></canvas>
 
     <aside id="rightMenu">
-        <header class="menu-header">
-            <h1>Curvature control of Bézier curves</h1>
-            <button type="button" id="exportButton" class="btn"
-                title="Save the canvas, as displayed, to an SVG file">Export</button>
-        </header>
+        <h1>Curvature control of Bézier curves</h1>
 
         <section class="control-group">
             <h2>Mode</h2>
@@ -23,8 +19,12 @@
                 <button type="button" id="addMode" class="btn">Add<kbd>A</kbd></button>
                 <button type="button" id="editMode" class="btn">Edit<kbd>E</kbd></button>
             </div>
-            <button type="button" id="newCurveButton" class="btn"
-                title="Finish the current curve: the next point starts a new one">New curve<kbd>N</kbd></button>
+            <div class="action-row">
+                <button type="button" id="newCurveButton" class="btn"
+                    title="Finish the current curve: the next point starts a new one">New curve<kbd>N</kbd></button>
+                <button type="button" id="removeLastButton" class="btn"
+                    title="Remove the last point or curve">Remove last<kbd>D</kbd></button>
+            </div>
         </section>
 
         <section class="control-group">
@@ -171,8 +171,11 @@
         </section>
 
         <section class="action-row">
-            <button type="button" id="removeLastButton" class="btn"
-                title="Remove the last point or curve">Remove last<kbd>D</kbd></button>
+            <button type="button" id="importButton" class="btn"
+                title="Add the curves of an SVG file">Import</button>
+            <input type="file" id="importInput" accept=".svg,image/svg+xml" hidden>
+            <button type="button" id="exportButton" class="btn"
+                title="Save the canvas, as displayed, to an SVG file">Export</button>
             <button type="button" id="clearButton" class="btn btn-clear">Clear</button>
         </section>
 

@@ -113,9 +113,24 @@
     state.hoveredHandle = null;
     state.hoveredPath = -1;
   }
+  var minZoom = 0.05;
+  var maxZoom = 30;
   function resetView() {
     state.zoom = 1;
     state.pan = new Vec2(0, 0);
+  }
+  function fitView(points, width, height) {
+    const toScreen = (p) => p.scale(state.zoom).add(state.pan);
+    const inView = points.map(toScreen).every((p) => p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
+    if (points.length === 0 || inView) return;
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    const min = new Vec2(Math.min(...xs), Math.min(...ys));
+    const max = new Vec2(Math.max(...xs), Math.max(...ys));
+    const margin = 40;
+    const size = max.sub(min);
+    const zoom = Math.min((width - 2 * margin) / size.x, (height - 2 * margin) / size.y);
+    state.zoom = Math.min(Math.max(zoom, minZoom), maxZoom);
+    state.pan = new Vec2(width / 2, height / 2).sub(Vec2.midpoint(min, max).scale(state.zoom));
   }
 
   // src/scripts/bezierCurve.ts
@@ -839,12 +854,225 @@
     }
     clearSelection();
   }
+  function addPaths(paths) {
+    deselectPath();
+    clearSelection();
+    state.paths.push(...paths);
+  }
   function clearAll() {
     state.paths = [];
     state.selectedPath = -1;
     clearSelection();
     resetView();
   }
+
+  // src/scripts/svgImport.ts
+  var hiddenContainers = "defs, clipPath, mask, marker, pattern, symbol";
+  function importSvg(text) {
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    if (doc.querySelector("parsererror") || doc.documentElement.localName !== "svg") {
+      throw new Error("This file is not a valid SVG file.");
+    }
+    const paths = [];
+    for (const element of doc.querySelectorAll("path, line, polyline, polygon, rect")) {
+      if (element.parentElement?.closest(hiddenContainers)) continue;
+      const matrix = transformOf(element);
+      const place = (p) => {
+        const { x, y } = matrix.transformPoint(new DOMPoint(p.x, p.y));
+        return new Vec2(x, y);
+      };
+      for (const run of parsePathData(pathData(element))) {
+        paths.push(toPath(run, place));
+      }
+    }
+    return paths;
+  }
+  function toPath(run, place) {
+    const path = new Path();
+    for (const [a, b, c, d] of run) {
+      const joint = path.curves.at(-1)?.d ?? place(a);
+      path.curves.push(new BezierCurve(joint, place(b), place(c), place(d)));
+    }
+    return path;
+  }
+  function transformOf(element) {
+    let matrix = new DOMMatrix();
+    for (let node = element; node; node = node.parentElement) {
+      const transform = node.transform?.baseVal.consolidate();
+      if (transform) matrix = DOMMatrix.fromMatrix(transform.matrix).multiply(matrix);
+    }
+    return matrix;
+  }
+  function pathData(element) {
+    const attribute = (name) => parseFloat(element.getAttribute(name) ?? "") || 0;
+    switch (element.localName) {
+      case "path":
+        return element.getAttribute("d") ?? "";
+      case "line":
+        return `M${attribute("x1")},${attribute("y1")} L${attribute("x2")},${attribute("y2")}`;
+      case "polyline":
+        return `M${element.getAttribute("points") ?? ""}`;
+      // pairs after M are lines
+      case "polygon":
+        return `M${element.getAttribute("points") ?? ""}Z`;
+      case "rect": {
+        const [x, y, w, h] = ["x", "y", "width", "height"].map(attribute);
+        const rx = Math.min(attribute(element.hasAttribute("rx") ? "rx" : "ry"), w / 2);
+        const ry = Math.min(attribute(element.hasAttribute("ry") ? "ry" : "rx"), h / 2);
+        if (rx <= 0 || ry <= 0) return `M${x},${y} H${x + w} V${y + h} H${x} Z`;
+        const corner = (dx, dy) => `A${rx},${ry} 0 0 1 ${dx},${dy}`;
+        return `M${x + rx},${y} H${x + w - rx} ${corner(x + w, y + ry)} V${y + h - ry} ${corner(x + w - rx, y + h)} H${x + rx} ${corner(x, y + h - ry)} V${y + ry} ${corner(x + rx, y)} Z`;
+      }
+      default:
+        return "";
+    }
+  }
+  function parsePathData(d) {
+    const runs = [];
+    let run = [];
+    let current = new Vec2(0, 0);
+    let subpathStart = current;
+    let command = "";
+    let previous = "";
+    let lastControl = current;
+    const scanner = new Scanner(d);
+    const endRun = () => {
+      if (run.length > 0) runs.push(run);
+      run = [];
+    };
+    const addCubic = (b, c, end) => {
+      const isPoint = [b, c, end].every((p) => p.x === current.x && p.y === current.y);
+      if (!isPoint) run.push([current, b, c, end]);
+      current = end;
+    };
+    const addLine = (end) => {
+      addCubic(lerp(current, end, 1 / 3), lerp(current, end, 2 / 3), end);
+    };
+    const addQuadratic = (control, end) => {
+      lastControl = control;
+      addCubic(lerp(current, control, 2 / 3), lerp(end, control, 2 / 3), end);
+    };
+    try {
+      while (scanner.hasMore()) {
+        if (scanner.atCommand()) {
+          command = scanner.command();
+        } else if (!command || command === "Z" || command === "z") {
+          break;
+        }
+        const relative = command === command.toLowerCase();
+        const point = () => {
+          const p = new Vec2(scanner.number(), scanner.number());
+          return relative ? current.add(p) : p;
+        };
+        const type = command.toUpperCase();
+        switch (type) {
+          case "M":
+            endRun();
+            current = subpathStart = point();
+            command = relative ? "l" : "L";
+            break;
+          case "L":
+            addLine(point());
+            break;
+          case "H": {
+            const x = scanner.number();
+            addLine(new Vec2(relative ? current.x + x : x, current.y));
+            break;
+          }
+          case "V": {
+            const y = scanner.number();
+            addLine(new Vec2(current.x, relative ? current.y + y : y));
+            break;
+          }
+          case "C": {
+            const [b, c, end] = [point(), point(), point()];
+            lastControl = c;
+            addCubic(b, c, end);
+            break;
+          }
+          case "S": {
+            const b = previous === "C" || previous === "S" ? reflect(lastControl, current) : current;
+            const [c, end] = [point(), point()];
+            lastControl = c;
+            addCubic(b, c, end);
+            break;
+          }
+          case "Q": {
+            const [control, end] = [point(), point()];
+            addQuadratic(control, end);
+            break;
+          }
+          case "T": {
+            const control = previous === "Q" || previous === "T" ? reflect(lastControl, current) : current;
+            addQuadratic(control, point());
+            break;
+          }
+          case "A":
+            scanner.number();
+            scanner.number();
+            scanner.number();
+            scanner.flag();
+            scanner.flag();
+            endRun();
+            current = point();
+            break;
+          case "Z":
+            addLine(new Vec2(subpathStart.x, subpathStart.y));
+            endRun();
+            current = subpathStart;
+            break;
+          default:
+            throw new Error(`unknown command ${command}`);
+        }
+        previous = type;
+      }
+    } catch {
+    }
+    endRun();
+    return runs;
+  }
+  function lerp(p, q, t) {
+    return p.add(q.sub(p).scale(t));
+  }
+  function reflect(p, center) {
+    return center.scale(2).sub(p);
+  }
+  var Scanner = class {
+    constructor(text) {
+      this.text = text;
+    }
+    text;
+    position = 0;
+    hasMore() {
+      this.skipSeparators();
+      return this.position < this.text.length;
+    }
+    atCommand() {
+      this.skipSeparators();
+      return /[a-df-z]/i.test(this.text[this.position] ?? "");
+    }
+    command() {
+      return this.text[this.position++];
+    }
+    number() {
+      this.skipSeparators();
+      const pattern = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+      pattern.lastIndex = this.position;
+      const match = pattern.exec(this.text);
+      if (!match) throw new Error(`number expected at ${this.position}`);
+      this.position = pattern.lastIndex;
+      return parseFloat(match[0]);
+    }
+    flag() {
+      this.skipSeparators();
+      const c = this.text[this.position++];
+      if (c !== "0" && c !== "1") throw new Error(`flag expected at ${this.position - 1}`);
+      return c === "1";
+    }
+    skipSeparators() {
+      while (/[\s,]/.test(this.text[this.position] ?? "")) this.position++;
+    }
+  };
 
   // src/scripts/ui.ts
   function downloadSvg() {
@@ -854,6 +1082,21 @@
     link.download = "bezier-curves.svg";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url));
+  }
+  async function importFile(file) {
+    try {
+      const paths = importSvg(await file.text());
+      if (paths.length === 0) {
+        alert(`No line or B\xE9zier curve found in ${file.name}.`);
+        return;
+      }
+      addPaths(paths);
+      const { width, height } = canvas.getBoundingClientRect();
+      fitView(paths.flatMap((path) => path.points()), width, height);
+      refresh();
+    } catch (error) {
+      alert(`Could not import ${file.name}: ${error instanceof Error ? error.message : error}`);
+    }
   }
   function byId(id) {
     return document.getElementById(id);
@@ -949,6 +1192,13 @@
       refresh();
     });
     byId("exportButton").addEventListener("click", downloadSvg);
+    const importInput = byId("importInput");
+    byId("importButton").addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", () => {
+      const file = importInput.files?.[0];
+      importInput.value = "";
+      if (file) importFile(file);
+    });
     window.addEventListener("resize", () => {
       resizeCanvas();
       render();
@@ -959,8 +1209,6 @@
 
   // src/scripts/input.ts
   var hitRadius = 8;
-  var minZoom = 0.05;
-  var maxZoom = 30;
   var drag = null;
   function setDrag(newDrag) {
     drag = newDrag;
