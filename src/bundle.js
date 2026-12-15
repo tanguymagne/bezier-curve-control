@@ -358,8 +358,14 @@
     };
     saved = [];
     path = "";
-    hasCurrentPoint = false;
+    pathBox = null;
+    currentPoint = null;
+    // in SVG pixels
     elements = [];
+    depth = 0;
+    // of nested groups
+    // Box of everything drawn, line widths included, in SVG pixels; null if nothing was
+    drawnBox = null;
     get fillStyle() {
       return this.current.fillStyle;
     }
@@ -413,45 +419,87 @@
     }
     beginPath() {
       this.path = "";
-      this.hasCurrentPoint = false;
+      this.pathBox = null;
+      this.currentPoint = null;
     }
     moveTo(x, y) {
-      this.path += `M${this.point(x, y)}`;
-      this.hasCurrentPoint = true;
+      const p = this.toSvg(x, y);
+      this.path += `M${format(p)}`;
+      this.extendPath(p);
     }
     // As on a canvas, a line from no current point only moves there.
     lineTo(x, y) {
-      this.path += `${this.hasCurrentPoint ? "L" : "M"}${this.point(x, y)}`;
-      this.hasCurrentPoint = true;
+      if (!this.currentPoint) {
+        this.moveTo(x, y);
+        return;
+      }
+      const p = this.toSvg(x, y);
+      this.path += `L${format(p)}`;
+      this.extendPath(p);
     }
     bezierCurveTo(c1x, c1y, c2x, c2y, x, y) {
-      if (!this.hasCurrentPoint) this.moveTo(c1x, c1y);
-      this.path += `C${this.point(c1x, c1y)} ${this.point(c2x, c2y)} ${this.point(x, y)}`;
+      if (!this.currentPoint) this.moveTo(c1x, c1y);
+      const [p0, p1, p2, p3] = [
+        this.currentPoint ?? this.toSvg(c1x, c1y),
+        this.toSvg(c1x, c1y),
+        this.toSvg(c2x, c2y),
+        this.toSvg(x, y)
+      ];
+      this.path += `C${format(p1)} ${format(p2)} ${format(p3)}`;
+      const xs = cubicExtremes(p0[0], p1[0], p2[0], p3[0]);
+      const ys = cubicExtremes(p0[1], p1[1], p2[1], p3[1]);
+      this.extendPath([Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]);
+      this.currentPoint = p3;
     }
     // Clockwise arc, joined to the current point by a line as on a canvas.
     arc(x, y, radius, startAngle, endAngle) {
-      const at = (angle) => this.point(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+      const at = (angle2) => this.toSvg(x + radius * Math.cos(angle2), y + radius * Math.sin(angle2));
       const r = num(radius * this.current.scale);
       this.lineTo(x + radius * Math.cos(startAngle), y + radius * Math.sin(startAngle));
       const sweep = endAngle - startAngle;
-      if (sweep >= 2 * Math.PI) {
-        this.path += `A${r} ${r} 0 0 1 ${at(startAngle + Math.PI)}A${r} ${r} 0 0 1 ${at(startAngle)}Z`;
+      const angle = sweep >= 2 * Math.PI ? 2 * Math.PI : (sweep % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+      if (angle === 2 * Math.PI) {
+        this.path += `A${r} ${r} 0 0 1 ${format(at(startAngle + Math.PI))}A${r} ${r} 0 0 1 ${format(at(startAngle))}Z`;
       } else {
-        const angle = (sweep % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-        this.path += `A${r} ${r} 0 ${angle > Math.PI ? 1 : 0} 1 ${at(startAngle + angle)}`;
+        this.path += `A${r} ${r} 0 ${angle > Math.PI ? 1 : 0} 1 ${format(at(startAngle + angle))}`;
+      }
+      const quarter = Math.PI / 2;
+      for (let k = Math.ceil(startAngle / quarter); k * quarter < startAngle + angle; k++) {
+        this.extendPath(at(k * quarter));
+      }
+      this.extendPath(at(startAngle + angle));
+    }
+    beginGroup(id) {
+      this.add(`<g id="${id}">`);
+      this.depth++;
+    }
+    // An empty group is dropped.
+    endGroup() {
+      this.depth--;
+      if (this.elements.at(-1)?.trimStart().startsWith("<g ")) {
+        this.elements.pop();
+      } else {
+        this.add("</g>");
       }
     }
     stroke() {
-      if (this.path) this.elements.push(`<path d="${this.path}" fill="none"${this.strokeAttributes()}/>`);
+      if (!this.path) return;
+      this.add(`<path d="${this.path}" fill="none"${this.strokeAttributes()}/>`);
+      this.extendDrawn(this.pathBox, this.current.lineWidth * this.current.scale / 2);
     }
     fill() {
-      if (this.path) this.elements.push(`<path d="${this.path}"${paint("fill", this.fillStyle)}/>`);
+      if (!this.path) return;
+      this.add(`<path d="${this.path}"${paint("fill", this.fillStyle)}/>`);
+      this.extendDrawn(this.pathBox, 0);
     }
     fillRect(x, y, width, height) {
-      this.elements.push(`<rect${this.rect(x, y, width, height)}${paint("fill", this.fillStyle)}/>`);
+      this.add(`<rect${this.rect(x, y, width, height)}${paint("fill", this.fillStyle)}/>`);
+      this.extendDrawn(boxOf(this.toSvg(x, y), this.toSvg(x + width, y + height)), 0);
     }
     strokeRect(x, y, width, height) {
-      this.elements.push(`<rect${this.rect(x, y, width, height)} fill="none"${this.strokeAttributes()}/>`);
+      this.add(`<rect${this.rect(x, y, width, height)} fill="none"${this.strokeAttributes()}/>`);
+      const box = boxOf(this.toSvg(x, y), this.toSvg(x + width, y + height));
+      this.extendDrawn(box, this.current.lineWidth * this.current.scale / 2);
     }
     toString() {
       const [w, h] = [num(this.width), num(this.height)];
@@ -459,9 +507,20 @@
 ` + this.elements.join("\n") + "\n</svg>\n";
     }
     // ---- Helpers ----
-    point(x, y) {
+    add(element) {
+      this.elements.push("  ".repeat(this.depth) + element);
+    }
+    toSvg(x, y) {
       const { scale, tx, ty } = this.current;
-      return `${num(tx + scale * x)} ${num(ty + scale * y)}`;
+      return [tx + scale * x, ty + scale * y];
+    }
+    // Adds points to the current path, the last one becoming the current point
+    extendPath(...points) {
+      this.pathBox = union(this.pathBox, boxOf(...points));
+      this.currentPoint = points[points.length - 1];
+    }
+    extendDrawn(box, lineHalfWidth) {
+      if (box) this.drawnBox = union(this.drawnBox, grow(box, lineHalfWidth));
     }
     rect(x, y, width, height) {
       const { scale, tx, ty } = this.current;
@@ -480,6 +539,40 @@
   function num(value) {
     return String(Math.round(value * 100) / 100);
   }
+  function format([x, y]) {
+    return `${num(x)} ${num(y)}`;
+  }
+  function boxOf(...points) {
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+  }
+  function union(a, b) {
+    if (!a) return b;
+    return {
+      left: Math.min(a.left, b.left),
+      top: Math.min(a.top, b.top),
+      right: Math.max(a.right, b.right),
+      bottom: Math.max(a.bottom, b.bottom)
+    };
+  }
+  function grow(box, margin) {
+    return { left: box.left - margin, top: box.top - margin, right: box.right + margin, bottom: box.bottom + margin };
+  }
+  function cubicExtremes(p0, p1, p2, p3) {
+    const a = -p0 + 3 * p1 - 3 * p2 + p3, b = 2 * (p0 - 2 * p1 + p2), c = p1 - p0;
+    let roots = [];
+    if (Math.abs(a) < 1e-12) {
+      if (b !== 0) roots = [-c / b];
+    } else {
+      const discriminant = b * b - 4 * a * c;
+      if (discriminant >= 0) {
+        const root = Math.sqrt(discriminant);
+        roots = [(-b + root) / (2 * a), (-b - root) / (2 * a)];
+      }
+    }
+    const at = (t) => (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3;
+    return [p0, p3, ...roots.filter((t) => t > 0 && t < 1).map(at)];
+  }
   function paint(attribute, color) {
     if (!/^#[0-9a-f]{8}$/i.test(color)) return ` ${attribute}="${color}"`;
     const opacity = parseInt(color.slice(7), 16) / 255;
@@ -493,6 +586,7 @@
   var gridStep = 20;
   var gridMajorEvery = 5;
   var maxOsculatingRadius = 1e5;
+  var exportMargin = 20;
   function resizeCanvas() {
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
@@ -504,38 +598,84 @@
     draw(canvasContext, canvas.width / dpr, canvas.height / dpr, dpr);
   }
   function exportSvg() {
-    const { width, height } = canvas.getBoundingClientRect();
-    const svg = new SvgContext(width, height);
     try {
-      draw(svg, width, height, 1);
+      const box = drawingBox();
+      let { width, height } = canvas.getBoundingClientRect();
+      let corner = new Vec2(0, 0);
+      if (box) {
+        corner = new Vec2(Math.floor(box.left) - exportMargin, Math.floor(box.top) - exportMargin);
+        width = Math.ceil(box.right) + exportMargin - corner.x;
+        height = Math.ceil(box.bottom) + exportMargin - corner.y;
+      }
+      const svg = new SvgContext(width, height);
+      draw(svg, width, height, 1, state.pan.sub(corner));
+      return svg.toString();
     } finally {
       ctx = canvasContext;
     }
-    return svg.toString();
   }
-  function draw(context, width, height, pixelRatio) {
+  function drawingBox() {
+    const measure = new SvgContext(0, 0);
+    ctx = measure;
+    drawContent(state.pan, false);
+    let box = measure.drawnBox;
+    if (!box || !state.showOsculatingCircles) return box;
+    const size = Math.max(box.right - box.left, box.bottom - box.top);
+    for (const { center, radius } of osculatingCircles()) {
+      const r = radius * state.zoom;
+      if (2 * r > size) continue;
+      const c = center.scale(state.zoom).add(state.pan);
+      const extent = Math.max(r + 0.5, 2);
+      box = union(box, { left: c.x - extent, top: c.y - extent, right: c.x + extent, bottom: c.y + extent });
+    }
+    return box;
+  }
+  function draw(context, width, height, pixelRatio, pan = state.pan) {
     ctx = context;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    group("background", () => {
+      ctx.fillStyle = theme.background;
+      ctx.fillRect(0, 0, width, height);
+    });
+    if (state.showGrid) group("grid", () => renderGrid(width, height, pan));
+    drawContent(pan, true);
+  }
+  function drawContent(pan, withOsculatingCircles) {
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    ctx.fillStyle = theme.background;
-    ctx.fillRect(0, 0, width, height);
-    if (state.showGrid) renderGrid(width, height);
     ctx.save();
-    ctx.translate(state.pan.x, state.pan.y);
+    ctx.translate(pan.x, pan.y);
     ctx.scale(state.zoom, state.zoom);
-    if (state.showOsculatingCircles) renderOsculatingCircles();
+    const selected = `curve-${state.selectedPath + 1}`;
+    if (withOsculatingCircles && state.showOsculatingCircles) {
+      group(`${selected}-osculating-circles`, renderOsculatingCircles);
+    }
+    state.paths.forEach((path, i) => group(`curve-${i + 1}`, () => renderPath(path, `curve-${i + 1}`)));
+    if (selectedPath()) {
+      group(`${selected}-controls`, () => {
+        group(`${selected}-tangents`, renderTangents);
+        group(`${selected}-curvature-handles`, renderCurvatureHandles);
+        group(`${selected}-points`, renderPoints);
+      });
+    }
+    ctx.restore();
+  }
+  function renderPath(path, id) {
     for (const method of Object.values(CurvatureMethod)) {
       const options = state.display[method];
       if (!options.show) continue;
-      renderCurves(method);
-      if (options.showComb) renderCombs(method);
-      if (options.showSplits) renderSplits(method);
+      const methodId = `${id}-${method}`;
+      group(methodId, () => {
+        group(`${methodId}-curve`, () => renderCurves(path, method));
+        if (options.showComb) group(`${methodId}-comb`, () => renderComb(path, method, `${methodId}-comb`));
+        if (options.showSplits) group(`${methodId}-splits`, () => renderSplits(path, method));
+      });
     }
-    renderTangents();
-    renderCurvatureHandles();
-    renderPoints();
-    ctx.restore();
+  }
+  function group(id, drawGroup) {
+    ctx.beginGroup?.(id);
+    drawGroup();
+    ctx.endGroup?.();
   }
   function px(length) {
     return length / state.zoom;
@@ -561,7 +701,7 @@
     ctx.arc(center.x, center.y, px(radius), 0, 2 * Math.PI);
     ctx.fill();
   }
-  function renderGrid(width, height) {
+  function renderGrid(width, height, pan) {
     let step = gridStep * state.zoom;
     while (step < 10) step *= gridMajorEvery;
     while (step >= 10 * gridMajorEvery) step /= gridMajorEvery;
@@ -569,11 +709,11 @@
     for (const major of [false, true]) {
       ctx.strokeStyle = major ? theme.gridMajor : theme.gridMinor;
       ctx.beginPath();
-      for (const x of gridLines(state.pan.x, step, width, major)) {
+      for (const x of gridLines(pan.x, step, width, major)) {
         ctx.moveTo(x, 0);
         ctx.lineTo(x, height);
       }
-      for (const y of gridLines(state.pan.y, step, height, major)) {
+      for (const y of gridLines(pan.y, step, height, major)) {
         ctx.moveTo(0, y);
         ctx.lineTo(width, y);
       }
@@ -589,45 +729,48 @@
     }
     return lines;
   }
-  function allCurves() {
-    return state.paths.flatMap((path) => path.curves);
-  }
-  function renderCurves(method) {
+  function renderCurves(path, method) {
     if (method === "original" /* ORIGINAL */) {
       setStroke(curveColor(method), 1.5, [6, 4]);
     } else {
       setStroke(curveColor(method), 2.5);
     }
-    for (const { a, b, c, d } of allCurves().flatMap((curve) => displayCurves(curve, method))) {
+    for (const { a, b, c, d } of path.curves.flatMap((curve) => displayCurves(curve, method))) {
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
       ctx.stroke();
     }
   }
-  function renderCombs(method) {
-    for (const curve of allCurves()) {
-      const pieces = displayCurves(curve, method);
-      const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
-      const envelope = [];
+  function renderComb(path, method, id) {
+    const envelopes = [];
+    group(`${id}-normals`, () => {
       setStroke(curveColor(method, 0.3), 1);
-      for (const piece of pieces) {
-        for (let i = 0; i <= steps; i++) {
-          const t = i / steps;
-          const point = piece.evaluate(t);
-          const tip = point.add(piece.normal(t).scale(-piece.curvature(t) * state.curvatureScale));
-          strokePolyline(point, tip);
-          envelope.push(tip);
+      for (const curve of path.curves) {
+        const pieces = displayCurves(curve, method);
+        const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
+        const envelope = [];
+        for (const piece of pieces) {
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const point = piece.evaluate(t);
+            const tip = point.add(piece.normal(t).scale(-piece.curvature(t) * state.curvatureScale));
+            strokePolyline(point, tip);
+            envelope.push(tip);
+          }
         }
+        envelopes.push(envelope);
       }
+    });
+    group(`${id}-envelope`, () => {
       setStroke(curveColor(method, 0.7), 1.5);
-      strokePolyline(...envelope);
-    }
+      for (const envelope of envelopes) strokePolyline(...envelope);
+    });
   }
-  function renderSplits(method) {
+  function renderSplits(path, method) {
     const color = curveColor(method, 0.6);
     setStroke(color, 1, [3, 3]);
-    for (const curve of allCurves()) {
+    for (const curve of path.curves) {
       const pieces = displayCurves(curve, method);
       if (pieces.length === 1) continue;
       for (const { a, b, c, d } of pieces) {
@@ -693,21 +836,24 @@
       fillDisc(hovered, 6, theme.point);
     }
   }
-  function renderOsculatingCircles() {
-    const path = selectedPath();
-    if (!path) return;
-    setStroke(theme.osculating, 1);
-    for (const curve of path.curves) {
-      renderOsculatingCircle(curve, 0);
-      renderOsculatingCircle(curve, 1);
+  function osculatingCircles() {
+    const circles = [];
+    for (const curve of selectedPath()?.curves ?? []) {
+      for (const t of [0, 1]) {
+        const radius = 1 / curve.targetCurvature(t);
+        if (Math.abs(radius) > maxOsculatingRadius) continue;
+        const center = curve.evaluate(t).add(curve.normal(t).scale(radius));
+        circles.push({ center, radius: Math.abs(radius) });
+      }
     }
+    return circles;
   }
-  function renderOsculatingCircle(curve, t) {
-    const radius = 1 / curve.targetCurvature(t);
-    if (Math.abs(radius) > maxOsculatingRadius) return;
-    const center = curve.evaluate(t).add(curve.normal(t).scale(radius));
-    strokeCircle(center, Math.abs(radius));
-    fillDisc(center, 2, theme.osculating);
+  function renderOsculatingCircles() {
+    setStroke(theme.osculating, 1);
+    for (const { center, radius } of osculatingCircles()) {
+      strokeCircle(center, radius);
+      fillDisc(center, 2, theme.osculating);
+    }
   }
 
   // src/scripts/continuity.ts

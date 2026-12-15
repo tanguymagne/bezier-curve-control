@@ -1,11 +1,10 @@
 import { state, CurvatureMethod, pointAt, sameRef } from "./state.js";
 import { Vec2 } from "./vec2.js";
-import { BezierCurve } from "./bezierCurve.js";
 import { Path } from "./path.js";
 import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition } from "./anchors.js";
 import { theme, curveColor } from "./theme.js";
-import { DrawingContext, SvgContext } from "./svgContext.js";
+import { DrawingContext, SvgContext, Box, union } from "./svgContext.js";
 
 export const canvas = document.getElementById("mainCanvas") as HTMLCanvasElement;
 const canvasContext = canvas.getContext("2d") as CanvasRenderingContext2D;
@@ -16,6 +15,8 @@ const gridStep = 20;
 const gridMajorEvery = 5;
 
 const maxOsculatingRadius = 1e5; // beyond this the circle is essentially a line: skip it
+
+const exportMargin = 20; // in pixels, around the drawing in an SVG export
 
 // Matches the drawing buffer to the displayed size and to the screen resolution.
 export function resizeCanvas(): void {
@@ -30,50 +31,113 @@ export function render(): void {
     draw(canvasContext, canvas.width / dpr, canvas.height / dpr, dpr);
 }
 
-// The canvas as currently displayed, as an SVG document of the same size in CSS pixels
+// The drawing as displayed, at the current zoom, as an SVG document in CSS pixels.
+// It is cropped to the curves and what goes with them, wherever they are, with a margin.
+// With no curves, it is the canvas as displayed.
 export function exportSvg(): string {
-    const { width, height } = canvas.getBoundingClientRect();
-    const svg = new SvgContext(width, height);
     try {
-        draw(svg, width, height, 1);
+        const box = drawingBox();
+        let { width, height } = canvas.getBoundingClientRect();
+        let corner = new Vec2(0, 0); // of the export, in canvas pixels
+        if (box) {
+            // whole pixels, so that the grid stays sharp
+            corner = new Vec2(Math.floor(box.left) - exportMargin, Math.floor(box.top) - exportMargin);
+            width = Math.ceil(box.right) + exportMargin - corner.x;
+            height = Math.ceil(box.bottom) + exportMargin - corner.y;
+        }
+        const svg = new SvgContext(width, height);
+        draw(svg, width, height, 1, state.pan.sub(corner));
+        return svg.toString();
     } finally {
         ctx = canvasContext;
     }
-    return svg.toString();
+}
+
+// Box in canvas pixels of what draw() shows besides the background and the grid; null if nothing.
+// An osculating circle larger than the rest is left out: at a nearly flat end it is huge.
+function drawingBox(): Box | null {
+    const measure = new SvgContext(0, 0);
+    ctx = measure;
+    drawContent(state.pan, false);
+    let box = measure.drawnBox;
+    if (!box || !state.showOsculatingCircles) return box;
+
+    const size = Math.max(box.right - box.left, box.bottom - box.top);
+    for (const { center, radius } of osculatingCircles()) {
+        const r = radius * state.zoom;
+        if (2 * r > size) continue;
+        const c = center.scale(state.zoom).add(state.pan);
+        const extent = Math.max(r + 0.5, 2); // the circle and its centre
+        box = union(box, { left: c.x - extent, top: c.y - extent, right: c.x + extent, bottom: c.y + extent });
+    }
+    return box;
 }
 
 // Draws the scene on a view of width x height CSS pixels, with pixelRatio device pixels each.
-function draw(context: DrawingContext, width: number, height: number, pixelRatio: number): void {
+// pan is the position of the world origin in the view.
+function draw(context: DrawingContext, width: number, height: number, pixelRatio: number,
+    pan = state.pan): void {
     ctx = context;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    group("background", () => {
+        ctx.fillStyle = theme.background;
+        ctx.fillRect(0, 0, width, height);
+    });
+    if (state.showGrid) group("grid", () => renderGrid(width, height, pan));
+    drawContent(pan, true);
+}
+
+// Everything above the background and the grid, with or without the osculating circles.
+// In an SVG export, each curve (path) has a group, and the selected one two more:
+// its osculating circles below all curves, and its points and handles above them.
+function drawContent(pan: Vec2, withOsculatingCircles: boolean): void {
     // round joints and caps for every line (resizing the canvas resets them)
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    ctx.fillStyle = theme.background;
-    ctx.fillRect(0, 0, width, height);
-    if (state.showGrid) renderGrid(width, height);
 
     // From here on, coordinates are in world units and sizes go through px().
     ctx.save();
-    ctx.translate(state.pan.x, state.pan.y);
+    ctx.translate(pan.x, pan.y);
     ctx.scale(state.zoom, state.zoom);
 
-    if (state.showOsculatingCircles) renderOsculatingCircles();
-    for (const method of Object.values(CurvatureMethod)) {
-        const options = state.display[method];
-        if (!options.show) continue;
-        renderCurves(method);
-        if (options.showComb) renderCombs(method);
-        if (options.showSplits) renderSplits(method);
+    const selected = `curve-${state.selectedPath + 1}`;
+    if (withOsculatingCircles && state.showOsculatingCircles) {
+        group(`${selected}-osculating-circles`, renderOsculatingCircles);
     }
-    renderTangents();
-    renderCurvatureHandles();
-    renderPoints();
+    state.paths.forEach((path, i) => group(`curve-${i + 1}`, () => renderPath(path, `curve-${i + 1}`)));
+    if (selectedPath()) {
+        group(`${selected}-controls`, () => {
+            group(`${selected}-tangents`, renderTangents);
+            group(`${selected}-curvature-handles`, renderCurvatureHandles);
+            group(`${selected}-points`, renderPoints);
+        });
+    }
 
     ctx.restore();
 }
 
+// One group per curvature method shown, with the curve, its comb and its splits
+function renderPath(path: Path, id: string): void {
+    for (const method of Object.values(CurvatureMethod)) {
+        const options = state.display[method];
+        if (!options.show) continue;
+        const methodId = `${id}-${method}`;
+        group(methodId, () => {
+            group(`${methodId}-curve`, () => renderCurves(path, method));
+            if (options.showComb) group(`${methodId}-comb`, () => renderComb(path, method, `${methodId}-comb`));
+            if (options.showSplits) group(`${methodId}-splits`, () => renderSplits(path, method));
+        });
+    }
+}
+
 // ---- Drawing helpers ----
+
+// Draws in a group of the SVG export; on the canvas, it only draws.
+function group(id: string, drawGroup: () => void): void {
+    ctx.beginGroup?.(id);
+    drawGroup();
+    ctx.endGroup?.();
+}
 
 // Size in world units of a length given in screen pixels
 function px(length: number): number {
@@ -108,7 +172,7 @@ function fillDisc(center: Vec2, radius: number, color: string): void {
 // ---- Layers ----
 
 // Drawn in screen space, so that the lines stay one crisp pixel wide at any zoom.
-function renderGrid(width: number, height: number): void {
+function renderGrid(width: number, height: number, pan: Vec2): void {
     let step = gridStep * state.zoom;
     while (step < 10) step *= gridMajorEvery;
     while (step >= 10 * gridMajorEvery) step /= gridMajorEvery;
@@ -117,11 +181,11 @@ function renderGrid(width: number, height: number): void {
     for (const major of [false, true]) {
         ctx.strokeStyle = major ? theme.gridMajor : theme.gridMinor;
         ctx.beginPath();
-        for (const x of gridLines(state.pan.x, step, width, major)) {
+        for (const x of gridLines(pan.x, step, width, major)) {
             ctx.moveTo(x, 0);
             ctx.lineTo(x, height);
         }
-        for (const y of gridLines(state.pan.y, step, height, major)) {
+        for (const y of gridLines(pan.y, step, height, major)) {
             ctx.moveTo(0, y);
             ctx.lineTo(width, y);
         }
@@ -140,18 +204,13 @@ function gridLines(origin: number, step: number, size: number, major: boolean): 
     return lines;
 }
 
-// The Bezier curves of all paths
-function allCurves(): BezierCurve[] {
-    return state.paths.flatMap(path => path.curves);
-}
-
-function renderCurves(method: CurvatureMethod): void {
+function renderCurves(path: Path, method: CurvatureMethod): void {
     if (method === CurvatureMethod.ORIGINAL) {
         setStroke(curveColor(method), 1.5, [6, 4]);
     } else {
         setStroke(curveColor(method), 2.5);
     }
-    for (const { a, b, c, d } of allCurves().flatMap(curve => displayCurves(curve, method))) {
+    for (const { a, b, c, d } of path.curves.flatMap(curve => displayCurves(curve, method))) {
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
@@ -159,36 +218,42 @@ function renderCurves(method: CurvatureMethod): void {
     }
 }
 
-// Curvature comb of what is actually displayed (the pieces, if the curve is split),
-// with one continuous envelope per curve.
-function renderCombs(method: CurvatureMethod): void {
-    for (const curve of allCurves()) {
-        const pieces = displayCurves(curve, method);
-        // whole number of steps, so that the joints are always sampled
-        const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
-
-        const envelope: Vec2[] = [];
+// Curvature comb of what is actually displayed (the pieces, if the curve is split): the normals,
+// then one continuous envelope per Bezier curve, each in a group.
+function renderComb(path: Path, method: CurvatureMethod, id: string): void {
+    const envelopes: Vec2[][] = [];
+    group(`${id}-normals`, () => {
         setStroke(curveColor(method, 0.3), 1);
-        for (const piece of pieces) {
-            for (let i = 0; i <= steps; i++) {
-                const t = i / steps;
-                const point = piece.evaluate(t);
-                const tip = point.add(piece.normal(t).scale(-piece.curvature(t) * state.curvatureScale));
-                strokePolyline(point, tip);
-                envelope.push(tip);
-            }
-        }
+        for (const curve of path.curves) {
+            const pieces = displayCurves(curve, method);
+            // whole number of steps, so that the joints are always sampled
+            const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
 
+            const envelope: Vec2[] = [];
+            for (const piece of pieces) {
+                for (let i = 0; i <= steps; i++) {
+                    const t = i / steps;
+                    const point = piece.evaluate(t);
+                    const tip = point.add(piece.normal(t).scale(-piece.curvature(t) * state.curvatureScale));
+                    strokePolyline(point, tip);
+                    envelope.push(tip);
+                }
+            }
+            envelopes.push(envelope);
+        }
+    });
+
+    group(`${id}-envelope`, () => {
         setStroke(curveColor(method, 0.7), 1.5);
-        strokePolyline(...envelope);
-    }
+        for (const envelope of envelopes) strokePolyline(...envelope);
+    });
 }
 
 // Handles and control points of the pieces of every split curve
-function renderSplits(method: CurvatureMethod): void {
+function renderSplits(path: Path, method: CurvatureMethod): void {
     const color = curveColor(method, 0.6);
     setStroke(color, 1, [3, 3]);
-    for (const curve of allCurves()) {
+    for (const curve of path.curves) {
         const pieces = displayCurves(curve, method);
         if (pieces.length === 1) continue; // not split
 
@@ -269,23 +334,24 @@ function renderPoints(): void {
     }
 }
 
-// Osculating circles at both ends of every Bezier curve
-function renderOsculatingCircles(): void {
-    const path = selectedPath();
-    if (!path) return;
-
-    setStroke(theme.osculating, 1);
-    for (const curve of path.curves) {
-        renderOsculatingCircle(curve, 0);
-        renderOsculatingCircle(curve, 1);
+// Osculating circles at both ends of every Bezier curve of the selected path, in world units
+function osculatingCircles(): { center: Vec2, radius: number }[] {
+    const circles = [];
+    for (const curve of selectedPath()?.curves ?? []) {
+        for (const t of [0, 1] as const) {
+            const radius = 1 / curve.targetCurvature(t); // signed, along the left normal
+            if (Math.abs(radius) > maxOsculatingRadius) continue;
+            const center = curve.evaluate(t).add(curve.normal(t).scale(radius));
+            circles.push({ center, radius: Math.abs(radius) });
+        }
     }
+    return circles;
 }
 
-function renderOsculatingCircle(curve: BezierCurve, t: 0 | 1): void {
-    const radius = 1 / curve.targetCurvature(t); // signed, along the left normal
-    if (Math.abs(radius) > maxOsculatingRadius) return;
-
-    const center = curve.evaluate(t).add(curve.normal(t).scale(radius));
-    strokeCircle(center, Math.abs(radius));
-    fillDisc(center, 2, theme.osculating);
+function renderOsculatingCircles(): void {
+    setStroke(theme.osculating, 1);
+    for (const { center, radius } of osculatingCircles()) {
+        strokeCircle(center, radius);
+        fillDisc(center, 2, theme.osculating);
+    }
 }
