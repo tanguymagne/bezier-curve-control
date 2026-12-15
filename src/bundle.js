@@ -321,9 +321,151 @@
     return curveColors.get(method) + Math.round(alpha * 255).toString(16).padStart(2, "0");
   }
 
+  // src/scripts/svgContext.ts
+  var SvgContext = class {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+    width;
+    height;
+    current = {
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      lineJoin: "miter",
+      dash: [],
+      scale: 1,
+      tx: 0,
+      ty: 0
+    };
+    saved = [];
+    path = "";
+    hasCurrentPoint = false;
+    elements = [];
+    get fillStyle() {
+      return this.current.fillStyle;
+    }
+    set fillStyle(color) {
+      this.current.fillStyle = color;
+    }
+    get strokeStyle() {
+      return this.current.strokeStyle;
+    }
+    set strokeStyle(color) {
+      this.current.strokeStyle = color;
+    }
+    get lineWidth() {
+      return this.current.lineWidth;
+    }
+    set lineWidth(width) {
+      this.current.lineWidth = width;
+    }
+    get lineJoin() {
+      return this.current.lineJoin;
+    }
+    set lineJoin(join) {
+      this.current.lineJoin = join;
+    }
+    setTransform(a, b, c, d, e, f) {
+      if (b !== 0 || c !== 0 || a !== d) throw new Error("SvgContext: only uniform scales are supported");
+      Object.assign(this.current, { scale: a, tx: e, ty: f });
+    }
+    save() {
+      this.saved.push({ ...this.current });
+    }
+    restore() {
+      this.current = this.saved.pop() ?? this.current;
+    }
+    translate(x, y) {
+      this.current.tx += this.current.scale * x;
+      this.current.ty += this.current.scale * y;
+    }
+    scale(x, y) {
+      if (x !== y) throw new Error("SvgContext: only uniform scales are supported");
+      this.current.scale *= x;
+    }
+    setLineDash(segments) {
+      this.current.dash = [...segments];
+    }
+    beginPath() {
+      this.path = "";
+      this.hasCurrentPoint = false;
+    }
+    moveTo(x, y) {
+      this.path += `M${this.point(x, y)}`;
+      this.hasCurrentPoint = true;
+    }
+    // As on a canvas, a line from no current point only moves there.
+    lineTo(x, y) {
+      this.path += `${this.hasCurrentPoint ? "L" : "M"}${this.point(x, y)}`;
+      this.hasCurrentPoint = true;
+    }
+    bezierCurveTo(c1x, c1y, c2x, c2y, x, y) {
+      if (!this.hasCurrentPoint) this.moveTo(c1x, c1y);
+      this.path += `C${this.point(c1x, c1y)} ${this.point(c2x, c2y)} ${this.point(x, y)}`;
+    }
+    // Clockwise arc, joined to the current point by a line as on a canvas.
+    arc(x, y, radius, startAngle, endAngle) {
+      const at = (angle) => this.point(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+      const r = num(radius * this.current.scale);
+      this.lineTo(x + radius * Math.cos(startAngle), y + radius * Math.sin(startAngle));
+      const sweep = endAngle - startAngle;
+      if (sweep >= 2 * Math.PI) {
+        this.path += `A${r} ${r} 0 0 1 ${at(startAngle + Math.PI)}A${r} ${r} 0 0 1 ${at(startAngle)}Z`;
+      } else {
+        const angle = (sweep % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+        this.path += `A${r} ${r} 0 ${angle > Math.PI ? 1 : 0} 1 ${at(startAngle + angle)}`;
+      }
+    }
+    stroke() {
+      if (this.path) this.elements.push(`<path d="${this.path}" fill="none"${this.strokeAttributes()}/>`);
+    }
+    fill() {
+      if (this.path) this.elements.push(`<path d="${this.path}"${paint("fill", this.fillStyle)}/>`);
+    }
+    fillRect(x, y, width, height) {
+      this.elements.push(`<rect${this.rect(x, y, width, height)}${paint("fill", this.fillStyle)}/>`);
+    }
+    strokeRect(x, y, width, height) {
+      this.elements.push(`<rect${this.rect(x, y, width, height)} fill="none"${this.strokeAttributes()}/>`);
+    }
+    toString() {
+      const [w, h] = [num(this.width), num(this.height)];
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+` + this.elements.join("\n") + "\n</svg>\n";
+    }
+    // ---- Helpers ----
+    point(x, y) {
+      const { scale, tx, ty } = this.current;
+      return `${num(tx + scale * x)} ${num(ty + scale * y)}`;
+    }
+    rect(x, y, width, height) {
+      const { scale, tx, ty } = this.current;
+      return ` x="${num(tx + scale * x)}" y="${num(ty + scale * y)}" width="${num(scale * width)}" height="${num(scale * height)}"`;
+    }
+    // Line widths and dashes are scaled by the transform, as on a canvas.
+    strokeAttributes() {
+      const { strokeStyle, lineWidth, lineJoin, dash, scale } = this.current;
+      let attributes = paint("stroke", strokeStyle) + ` stroke-width="${num(lineWidth * scale)}"`;
+      if (dash.length > 0) attributes += ` stroke-dasharray="${dash.map((d) => num(d * scale)).join(" ")}"`;
+      if (lineJoin !== "miter") attributes += ` stroke-linejoin="${lineJoin}"`;
+      return attributes;
+    }
+  };
+  function num(value) {
+    return String(Math.round(value * 100) / 100);
+  }
+  function paint(attribute, color) {
+    if (!/^#[0-9a-f]{8}$/i.test(color)) return ` ${attribute}="${color}"`;
+    const opacity = parseInt(color.slice(7), 16) / 255;
+    return ` ${attribute}="${color.slice(0, 7)}" ${attribute}-opacity="${Math.round(opacity * 1e3) / 1e3}"`;
+  }
+
   // src/scripts/render.ts
   var canvas = document.getElementById("mainCanvas");
-  var ctx = canvas.getContext("2d");
+  var canvasContext = canvas.getContext("2d");
+  var ctx = canvasContext;
   var gridStep = 20;
   var gridMajorEvery = 5;
   var maxOsculatingRadius = 1e5;
@@ -335,9 +477,21 @@
   }
   function render() {
     const dpr = window.devicePixelRatio || 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw(canvasContext, canvas.width / dpr, canvas.height / dpr, dpr);
+  }
+  function exportSvg() {
+    const { width, height } = canvas.getBoundingClientRect();
+    const svg = new SvgContext(width, height);
+    try {
+      draw(svg, width, height, 1);
+    } finally {
+      ctx = canvasContext;
+    }
+    return svg.toString();
+  }
+  function draw(context, width, height, pixelRatio) {
+    ctx = context;
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, width, height);
     if (state.showGrid) renderGrid(width, height);
@@ -684,6 +838,14 @@
   }
 
   // src/scripts/ui.ts
+  function downloadSvg() {
+    const url = URL.createObjectURL(new Blob([exportSvg()], { type: "image/svg+xml" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "bezier-curves.svg";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url));
+  }
   function byId(id) {
     return document.getElementById(id);
   }
@@ -777,6 +939,7 @@
       clearAll();
       refresh();
     });
+    byId("exportButton").addEventListener("click", downloadSvg);
     window.addEventListener("resize", () => {
       resizeCanvas();
       render();

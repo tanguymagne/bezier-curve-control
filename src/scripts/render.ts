@@ -5,9 +5,11 @@ import { Path } from "./path.js";
 import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition } from "./anchors.js";
 import { theme, curveColor } from "./theme.js";
+import { DrawingContext, SvgContext } from "./svgContext.js";
 
 export const canvas = document.getElementById("mainCanvas") as HTMLCanvasElement;
-const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+const canvasContext = canvas.getContext("2d") as CanvasRenderingContext2D;
+let ctx: DrawingContext = canvasContext; // where the helpers below draw
 
 // Grid spacing in world units at zoom 1, with a stronger line every few steps
 const gridStep = 20;
@@ -25,10 +27,25 @@ export function resizeCanvas(): void {
 
 export function render(): void {
     const dpr = window.devicePixelRatio || 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
+    draw(canvasContext, canvas.width / dpr, canvas.height / dpr, dpr);
+}
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+// The canvas as currently displayed, as an SVG document of the same size in CSS pixels
+export function exportSvg(): string {
+    const { width, height } = canvas.getBoundingClientRect();
+    const svg = new SvgContext(width, height);
+    try {
+        draw(svg, width, height, 1);
+    } finally {
+        ctx = canvasContext;
+    }
+    return svg.toString();
+}
+
+// Draws the scene on a view of width x height CSS pixels, with pixelRatio device pixels each.
+function draw(context: DrawingContext, width: number, height: number, pixelRatio: number): void {
+    ctx = context;
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, width, height);
     if (state.showGrid) renderGrid(width, height);

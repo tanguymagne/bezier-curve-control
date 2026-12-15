@@ -1,8 +1,18 @@
 import { state, Mode, Continuity, CurvatureMethod, DisplayOptions } from "./state.js";
-import { canvas, render, resizeCanvas } from "./render.js";
+import { canvas, render, resizeCanvas, exportSvg } from "./render.js";
 import { ensureContinuity } from "./continuity.js";
 import { getAnchors, selectedAnchor } from "./anchors.js";
 import { removeLast, clearAll, deselectPath } from "./editing.js";
+
+// Saves the canvas, exactly as displayed, to an SVG file
+function downloadSvg(): void {
+    const url = URL.createObjectURL(new Blob([exportSvg()], { type: "image/svg+xml" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "bezier-curves.svg";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url)); // once the download has started
+}
 
 function byId<T extends HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -114,6 +124,7 @@ export function setupUI(): void {
         clearAll();
         refresh();
     });
+    byId("exportButton").addEventListener("click", downloadSvg);
 
     window.addEventListener("resize", () => {
         resizeCanvas();
