@@ -62,6 +62,10 @@ body {
     cursor: default;
 }
 
+#mainCanvas.over-curve {
+    cursor: pointer;
+}
+
 #mainCanvas.dragging {
     cursor: grabbing;
 }

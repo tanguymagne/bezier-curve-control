@@ -2,7 +2,7 @@ import { state, Mode, Continuity, CurvatureMethod, DisplayOptions } from "./stat
 import { canvas, render, resizeCanvas } from "./render.js";
 import { ensureContinuity } from "./continuity.js";
 import { getAnchors, selectedAnchor } from "./anchors.js";
-import { removeLast, clearAll, startNewPath } from "./editing.js";
+import { removeLast, clearAll, deselectPath } from "./editing.js";
 
 function byId<T extends HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -28,6 +28,7 @@ const curveRows = [...document.querySelectorAll<HTMLElement>(".curve-table [data
 // Updates the sidebar and the canvas. Call it after any change of the state.
 export function refresh(): void {
     canvas.dataset.mode = state.mode;
+    canvas.classList.toggle("over-curve", state.mode === Mode.EDIT && state.hoveredPath !== -1);
     addButton.classList.toggle("btn-selected", state.mode === Mode.ADD);
     editButton.classList.toggle("btn-selected", state.mode === Mode.EDIT);
     c1Button.classList.toggle("btn-selected", state.continuity === Continuity.C1);
@@ -96,7 +97,7 @@ export function setupUI(): void {
     });
 
     byId("newCurveButton").addEventListener("click", () => {
-        startNewPath();
+        deselectPath();
         refresh();
     });
     byId("removeLastButton").addEventListener("click", () => {

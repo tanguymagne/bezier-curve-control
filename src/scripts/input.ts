@@ -1,11 +1,12 @@
 // Mouse and keyboard interactions with the canvas.
 
-import { state, Mode, PointRef, pointAt, resetView } from "./state.js";
+import { state, Mode, CurvatureMethod, PointRef, pointAt, resetView } from "./state.js";
 import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { canvas } from "./render.js";
 import { refresh, setMode } from "./ui.js";
-import { addPoint, movePoint, removeLast, startNewPath, activatePath } from "./editing.js";
+import { addPoint, movePoint, removeLast, deselectPath, selectPath } from "./editing.js";
+import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition, dragHandle } from "./anchors.js";
 
 const hitRadius = 8; // in pixels
@@ -33,24 +34,47 @@ function worldPosition(event: MouseEvent): Vec2 {
     return screenPosition(event).sub(state.pan).scale(1 / state.zoom);
 }
 
-// The point closest to the cursor among the points given for each path, or null if none is within reach.
+// The point of the selected path closest to the cursor among the points given
+// for it, or null if none is within reach.
 function findNearest(pointsOfPath: (path: Path) => Vec2[], cursor: Vec2): PointRef | null {
+    const path = state.paths[state.selectedPath];
+    if (!path) return null;
+
     let nearest: PointRef | null = null;
     let minDistance = hitRadius / state.zoom;
-    state.paths.forEach((path, p) => pointsOfPath(path).forEach((point, i) => {
+    pointsOfPath(path).forEach((point, i) => {
         const distance = point.distanceTo(cursor);
         if (distance <= minDistance) {
             minDistance = distance;
-            nearest = { path: p, index: i };
+            nearest = { path: state.selectedPath, index: i };
         }
-    }));
+    });
     return nearest;
 }
 
-// Points have priority over curvature handles.
+// Index of the path closest to the cursor, among the displayed curves within reach, or -1.
+function findPath(cursor: Vec2): number {
+    const methods = Object.values(CurvatureMethod).filter(method => state.display[method].show);
+    let nearest = -1;
+    let minDistance = hitRadius / state.zoom;
+    state.paths.forEach((path, p) => {
+        for (const piece of path.curves.flatMap(curve => methods.flatMap(method => displayCurves(curve, method)))) {
+            const distance = piece.distanceTo(cursor);
+            if (distance <= minDistance) {
+                minDistance = distance;
+                nearest = p;
+            }
+        }
+    });
+    return nearest;
+}
+
+// Points have priority over curvature handles, and both over curves.
 function updateHover(cursor: Vec2): void {
     state.hoveredPoint = findNearest(path => path.points(), cursor);
     state.hoveredHandle = state.hoveredPoint ? null : findNearest(path => getAnchors(path).map(handlePosition), cursor);
+    const isOverHandle = state.hoveredPoint || state.hoveredHandle;
+    state.hoveredPath = state.mode === Mode.EDIT && !isOverHandle ? findPath(cursor) : -1;
 }
 
 function addPointAt(cursor: Vec2): void {
@@ -59,25 +83,22 @@ function addPointAt(cursor: Vec2): void {
     state.hoveredPoint = addPoint(new Vec2(x, y));
 }
 
-// Selects what is under the cursor, if anything, and starts dragging it.
-// The path it belongs to becomes the one extended in Add mode.
+// Edit mode: selects and starts dragging the point or handle under the cursor,
+// else selects the path under the cursor, else deselects everything.
 function grab(cursor: Vec2): void {
-    const isPoint = state.hoveredPoint !== null;
-    const target = state.hoveredPoint ?? state.hoveredHandle;
-    if (!target) {
-        state.selectedPoint = null;
-        state.selectedHandle = null;
-        return;
-    }
+    state.selectedPoint = state.hoveredPoint;
+    state.selectedHandle = state.hoveredHandle;
 
-    const ref = { path: activatePath(target.path), index: target.index };
-    state.selectedPoint = state.hoveredPoint = isPoint ? ref : null;
-    state.selectedHandle = state.hoveredHandle = isPoint ? null : ref;
-
-    if (isPoint) {
-        setDrag({ kind: "point", ref, offset: cursor.sub(pointAt(ref)!) });
+    const point = pointAt(state.selectedPoint);
+    if (state.selectedPoint && point) {
+        setDrag({ kind: "point", ref: state.selectedPoint, offset: cursor.sub(point) });
+    } else if (state.selectedHandle) {
+        setDrag({ kind: "handle", ref: state.selectedHandle });
+    } else if (state.hoveredPath !== -1) {
+        selectPath(state.hoveredPath);
+        updateHover(cursor);
     } else {
-        setDrag({ kind: "handle", ref });
+        deselectPath();
     }
 }
 
@@ -148,7 +169,7 @@ function onKeyDown(event: KeyboardEvent): void {
             break;
         case "KeyN":
             if (drag) return; // the dragged point could be discarded
-            startNewPath();
+            deselectPath();
             refresh();
             break;
         case "KeyD":

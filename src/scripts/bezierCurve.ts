@@ -51,6 +51,18 @@ export class BezierCurve {
         return speed === 0 ? 0 : d1.cross(this.secondDerivative(t)) / speed ** 3;
     }
 
+    // Approximate distance from p to the curve, measured on a polyline through samples
+    distanceTo(p: Vec2, samples: number = 64): number {
+        let distance = Infinity;
+        let previous = this.a;
+        for (let i = 1; i <= samples; i++) {
+            const next = this.evaluate(i / samples);
+            distance = Math.min(distance, p.distanceToSegment(previous, next));
+            previous = next;
+        }
+        return distance;
+    }
+
     // Curvature wanted at an end point: the imposed one if any, else the natural one.
     targetCurvature(t: 0 | 1): number {
         const imposed = t === 0 ? this.curvatureStart : this.curvatureEnd;

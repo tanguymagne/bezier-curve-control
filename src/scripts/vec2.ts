@@ -56,6 +56,13 @@ export class Vec2 {
         return this.sub(other).norm();
     }
 
+    distanceToSegment(a: Vec2, b: Vec2): number {
+        const ab = b.sub(a);
+        const length2 = ab.dot(ab);
+        const t = length2 === 0 ? 0 : Math.min(1, Math.max(0, this.sub(a).dot(ab) / length2));
+        return this.distanceTo(a.add(ab.scale(t)));
+    }
+
     moveTo(target: Vec2): void {
         this.x = target.x;
         this.y = target.y;

@@ -45,8 +45,10 @@ export const state = {
     continuity: Continuity.NONE as Continuity,
 
     paths: [] as Path[],
-    // Path extended by new points; -1 means the next point starts a new path
-    activePath: -1,
+    // The only path showing its points and handles, extended by new points.
+    // -1 for none: the next point starts a new path.
+    selectedPath: -1,
+    hoveredPath: -1,            // path under the cursor in Edit mode
 
     selectedPoint: null as PointRef | null,
     hoveredPoint: null as PointRef | null,
@@ -76,6 +78,7 @@ export function clearSelection(): void {
     state.hoveredPoint = null;
     state.selectedHandle = null;
     state.hoveredHandle = null;
+    state.hoveredPath = -1;
 }
 
 export function resetView(): void {

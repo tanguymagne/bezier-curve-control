@@ -1,6 +1,7 @@
 import { state, CurvatureMethod, pointAt, sameRef } from "./state.js";
 import { Vec2 } from "./vec2.js";
 import { BezierCurve } from "./bezierCurve.js";
+import { Path } from "./path.js";
 import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition } from "./anchors.js";
 import { theme, curveColor } from "./theme.js";
@@ -180,25 +181,34 @@ function renderSplits(method: CurvatureMethod): void {
     }
 }
 
-function renderTangents(): void {
-    setStroke(theme.tangent, 1);
-    for (const { curves, pendingPoints } of state.paths) {
-        for (const { a, b, c, d } of curves) {
-            strokePolyline(a, b);
-            strokePolyline(c, d);
-        }
+// Points, tangents and curvature handles are only shown for the selected path.
+function selectedPath(): Path | undefined {
+    return state.paths[state.selectedPath];
+}
 
-        // first handle of the Bezier curve being added
-        const last = curves.at(-1);
-        const [start, handle] = last ? [last.d, ...pendingPoints] : pendingPoints;
-        if (handle) strokePolyline(start, handle);
+function renderTangents(): void {
+    const path = selectedPath();
+    if (!path) return;
+
+    setStroke(theme.tangent, 1);
+    for (const { a, b, c, d } of path.curves) {
+        strokePolyline(a, b);
+        strokePolyline(c, d);
     }
+
+    // first handle of the Bezier curve being added
+    const last = path.curves.at(-1);
+    const [start, handle] = last ? [last.d, ...path.pendingPoints] : path.pendingPoints;
+    if (handle) strokePolyline(start, handle);
 }
 
 function renderCurvatureHandles(): void {
-    state.paths.forEach((path, p) => getAnchors(path).forEach((anchor, j) => {
+    const path = selectedPath();
+    if (!path) return;
+
+    getAnchors(path).forEach((anchor, j) => {
         const { x, y } = handlePosition(anchor);
-        const ref = { path: p, index: j };
+        const ref = { path: state.selectedPath, index: j };
         const isSelected = sameRef(ref, state.selectedHandle);
         const isActive = isSelected || sameRef(ref, state.hoveredHandle);
 
@@ -213,22 +223,20 @@ function renderCurvatureHandles(): void {
             setStroke(theme.handle, 1.5);
             ctx.strokeRect(x - ring, y - ring, 2 * ring, 2 * ring);
         }
-    }));
+    });
 }
 
 // Main points are solid, the others are hollow.
 function renderPoints(): void {
-    for (const path of state.paths) {
-        path.points().forEach((p, i) => {
-            if (i % 3 === 0) {
-                fillDisc(p, 4, theme.point);
-            } else {
-                fillDisc(p, 4, theme.background);
-                setStroke(theme.tangent, 1.5);
-                strokeCircle(p, px(4));
-            }
-        });
-    }
+    selectedPath()?.points().forEach((p, i) => {
+        if (i % 3 === 0) {
+            fillDisc(p, 4, theme.point);
+        } else {
+            fillDisc(p, 4, theme.background);
+            setStroke(theme.tangent, 1.5);
+            strokeCircle(p, px(4));
+        }
+    });
 
     const selected = pointAt(state.selectedPoint);
     if (selected) {

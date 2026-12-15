@@ -4,17 +4,17 @@ import { Path } from "./path.js";
 import { BezierCurve } from "./bezierCurve.js";
 import { ensureContinuity, alignOppositeHandle } from "./continuity.js";
 
-// Adds a point to the active path, or to a new path if there is none or it is closed.
+// Adds a point to the selected path, or to a new path if there is none or it is closed.
 // The next Bezier curve is created once it has all its points: 4 for the first one,
 // 3 for the following ones, which start at the previous end. Returns the new point.
 export function addPoint(point: Vec2): PointRef {
-    if (!state.paths[state.activePath] || state.paths[state.activePath].isClosed()) {
+    if (!state.paths[state.selectedPath] || state.paths[state.selectedPath].isClosed()) {
         state.paths.push(new Path());
-        state.activePath = state.paths.length - 1;
+        state.selectedPath = state.paths.length - 1;
     }
-    const path = state.paths[state.activePath];
+    const path = state.paths[state.selectedPath];
     path.pendingPoints.push(point);
-    const ref = { path: state.activePath, index: path.points().length - 1 };
+    const ref = { path: state.selectedPath, index: path.points().length - 1 };
 
     const previous = path.curves.at(-1);
     const points = previous ? [previous.d, ...path.pendingPoints] : path.pendingPoints;
@@ -23,18 +23,17 @@ export function addPoint(point: Vec2): PointRef {
         path.curves.push(new BezierCurve(a, b, c, d));
         path.pendingPoints = [];
         ensureContinuity([path]);
-        if (path.isClosed()) state.activePath = -1;
     }
     return ref;
 }
 
-// The next point starts a new path. The points of an unfinished Bezier curve of
-// the active path are discarded, and the path too if nothing else is left.
+// Deselects the path, so that the next point starts a new one. The points of its
+// unfinished Bezier curve are discarded, and the path too if nothing else is left.
 // Returns the index of the removed path, or -1.
-export function startNewPath(): number {
-    const i = state.activePath;
+export function deselectPath(): number {
+    const i = state.selectedPath;
     const path = state.paths[i];
-    state.activePath = -1;
+    state.selectedPath = -1;
     if (!path || path.pendingPoints.length === 0) return -1;
 
     path.pendingPoints = [];
@@ -44,15 +43,15 @@ export function startNewPath(): number {
     return i;
 }
 
-// Makes path i the active one, discarding the unfinished Bezier curve of the previous
-// one (see startNewPath). Returns the index of path i, which shifts if a path before it
+// Selects path i, discarding the unfinished Bezier curve of the previously selected
+// one (see deselectPath). Returns the index of path i, which shifts if a path before it
 // was removed.
-export function activatePath(i: number): number {
-    if (i !== state.activePath) {
-        const removed = startNewPath();
+export function selectPath(i: number): number {
+    if (i !== state.selectedPath) {
+        const removed = deselectPath();
         if (removed !== -1 && removed < i) i--;
     }
-    state.activePath = i;
+    state.selectedPath = i;
     return i;
 }
 
@@ -81,9 +80,9 @@ export function movePoint(path: Path, k: number, target: Vec2): void {
 }
 
 // Removes the last pending point or, if there is none, the last Bezier curve of the
-// active path (of the last path if none is active). An empty path is removed.
+// selected path (of the last path if none is selected). An empty path is removed.
 export function removeLast(): void {
-    const i = state.paths[state.activePath] ? state.activePath : state.paths.length - 1;
+    const i = state.paths[state.selectedPath] ? state.selectedPath : state.paths.length - 1;
     const path = state.paths[i];
     if (!path) return;
 
@@ -95,16 +94,16 @@ export function removeLast(): void {
 
     if (path.isEmpty()) {
         state.paths.splice(i, 1);
-        state.activePath = -1;
+        state.selectedPath = -1;
     } else {
-        state.activePath = i;
+        state.selectedPath = i;
     }
     clearSelection();
 }
 
 export function clearAll(): void {
     state.paths = [];
-    state.activePath = -1;
+    state.selectedPath = -1;
     clearSelection();
     resetView();
 }

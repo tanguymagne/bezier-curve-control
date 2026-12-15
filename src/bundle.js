@@ -49,6 +49,12 @@
     distanceTo(other) {
       return this.sub(other).norm();
     }
+    distanceToSegment(a, b) {
+      const ab = b.sub(a);
+      const length2 = ab.dot(ab);
+      const t = length2 === 0 ? 0 : Math.min(1, Math.max(0, this.sub(a).dot(ab) / length2));
+      return this.distanceTo(a.add(ab.scale(t)));
+    }
     moveTo(target) {
       this.x = target.x;
       this.y = target.y;
@@ -73,8 +79,11 @@
     mode: "add" /* ADD */,
     continuity: "none" /* NONE */,
     paths: [],
-    // Path extended by new points; -1 means the next point starts a new path
-    activePath: -1,
+    // The only path showing its points and handles, extended by new points.
+    // -1 for none: the next point starts a new path.
+    selectedPath: -1,
+    hoveredPath: -1,
+    // path under the cursor in Edit mode
     selectedPoint: null,
     hoveredPoint: null,
     selectedHandle: null,
@@ -101,6 +110,7 @@
     state.hoveredPoint = null;
     state.selectedHandle = null;
     state.hoveredHandle = null;
+    state.hoveredPath = -1;
   }
   function resetView() {
     state.zoom = 1;
@@ -157,6 +167,17 @@
       const d1 = this.firstDerivative(t);
       const speed = d1.norm();
       return speed === 0 ? 0 : d1.cross(this.secondDerivative(t)) / speed ** 3;
+    }
+    // Approximate distance from p to the curve, measured on a polyline through samples
+    distanceTo(p, samples = 64) {
+      let distance = Infinity;
+      let previous = this.a;
+      for (let i = 1; i <= samples; i++) {
+        const next = this.evaluate(i / samples);
+        distance = Math.min(distance, p.distanceToSegment(previous, next));
+        previous = next;
+      }
+      return distance;
     }
     // Curvature wanted at an end point: the imposed one if any, else the natural one.
     targetCurvature(t) {
@@ -436,22 +457,27 @@
       }
     }
   }
+  function selectedPath() {
+    return state.paths[state.selectedPath];
+  }
   function renderTangents() {
+    const path = selectedPath();
+    if (!path) return;
     setStroke(theme.tangent, 1);
-    for (const { curves, pendingPoints } of state.paths) {
-      for (const { a, b, c, d } of curves) {
-        strokePolyline(a, b);
-        strokePolyline(c, d);
-      }
-      const last = curves.at(-1);
-      const [start, handle] = last ? [last.d, ...pendingPoints] : pendingPoints;
-      if (handle) strokePolyline(start, handle);
+    for (const { a, b, c, d } of path.curves) {
+      strokePolyline(a, b);
+      strokePolyline(c, d);
     }
+    const last = path.curves.at(-1);
+    const [start, handle] = last ? [last.d, ...path.pendingPoints] : path.pendingPoints;
+    if (handle) strokePolyline(start, handle);
   }
   function renderCurvatureHandles() {
-    state.paths.forEach((path, p) => getAnchors(path).forEach((anchor, j) => {
+    const path = selectedPath();
+    if (!path) return;
+    getAnchors(path).forEach((anchor, j) => {
       const { x, y } = handlePosition(anchor);
-      const ref = { path: p, index: j };
+      const ref = { path: state.selectedPath, index: j };
       const isSelected = sameRef(ref, state.selectedHandle);
       const isActive = isSelected || sameRef(ref, state.hoveredHandle);
       setStroke(theme.handle, 1, [4, 4]);
@@ -464,20 +490,18 @@
         setStroke(theme.handle, 1.5);
         ctx.strokeRect(x - ring, y - ring, 2 * ring, 2 * ring);
       }
-    }));
+    });
   }
   function renderPoints() {
-    for (const path of state.paths) {
-      path.points().forEach((p, i) => {
-        if (i % 3 === 0) {
-          fillDisc(p, 4, theme.point);
-        } else {
-          fillDisc(p, 4, theme.background);
-          setStroke(theme.tangent, 1.5);
-          strokeCircle(p, px(4));
-        }
-      });
-    }
+    selectedPath()?.points().forEach((p, i) => {
+      if (i % 3 === 0) {
+        fillDisc(p, 4, theme.point);
+      } else {
+        fillDisc(p, 4, theme.background);
+        setStroke(theme.tangent, 1.5);
+        strokeCircle(p, px(4));
+      }
+    });
     const selected = pointAt(state.selectedPoint);
     if (selected) {
       fillDisc(selected, 6, theme.point);
@@ -576,13 +600,13 @@
 
   // src/scripts/editing.ts
   function addPoint(point) {
-    if (!state.paths[state.activePath] || state.paths[state.activePath].isClosed()) {
+    if (!state.paths[state.selectedPath] || state.paths[state.selectedPath].isClosed()) {
       state.paths.push(new Path());
-      state.activePath = state.paths.length - 1;
+      state.selectedPath = state.paths.length - 1;
     }
-    const path = state.paths[state.activePath];
+    const path = state.paths[state.selectedPath];
     path.pendingPoints.push(point);
-    const ref = { path: state.activePath, index: path.points().length - 1 };
+    const ref = { path: state.selectedPath, index: path.points().length - 1 };
     const previous = path.curves.at(-1);
     const points = previous ? [previous.d, ...path.pendingPoints] : path.pendingPoints;
     if (points.length === 4) {
@@ -590,14 +614,13 @@
       path.curves.push(new BezierCurve(a, b, c, d));
       path.pendingPoints = [];
       ensureContinuity([path]);
-      if (path.isClosed()) state.activePath = -1;
     }
     return ref;
   }
-  function startNewPath() {
-    const i = state.activePath;
+  function deselectPath() {
+    const i = state.selectedPath;
     const path = state.paths[i];
-    state.activePath = -1;
+    state.selectedPath = -1;
     if (!path || path.pendingPoints.length === 0) return -1;
     path.pendingPoints = [];
     clearSelection();
@@ -605,12 +628,12 @@
     state.paths.splice(i, 1);
     return i;
   }
-  function activatePath(i) {
-    if (i !== state.activePath) {
-      const removed = startNewPath();
+  function selectPath(i) {
+    if (i !== state.selectedPath) {
+      const removed = deselectPath();
       if (removed !== -1 && removed < i) i--;
     }
-    state.activePath = i;
+    state.selectedPath = i;
     return i;
   }
   function movePoint(path, k, target) {
@@ -634,7 +657,7 @@
     }
   }
   function removeLast() {
-    const i = state.paths[state.activePath] ? state.activePath : state.paths.length - 1;
+    const i = state.paths[state.selectedPath] ? state.selectedPath : state.paths.length - 1;
     const path = state.paths[i];
     if (!path) return;
     if (path.pendingPoints.length > 0) {
@@ -644,15 +667,15 @@
     }
     if (path.isEmpty()) {
       state.paths.splice(i, 1);
-      state.activePath = -1;
+      state.selectedPath = -1;
     } else {
-      state.activePath = i;
+      state.selectedPath = i;
     }
     clearSelection();
   }
   function clearAll() {
     state.paths = [];
-    state.activePath = -1;
+    state.selectedPath = -1;
     clearSelection();
     resetView();
   }
@@ -677,6 +700,7 @@
   }));
   function refresh() {
     canvas.dataset.mode = state.mode;
+    canvas.classList.toggle("over-curve", state.mode === "edit" /* EDIT */ && state.hoveredPath !== -1);
     addButton.classList.toggle("btn-selected", state.mode === "add" /* ADD */);
     editButton.classList.toggle("btn-selected", state.mode === "edit" /* EDIT */);
     c1Button.classList.toggle("btn-selected", state.continuity === "C1" /* C1 */);
@@ -733,7 +757,7 @@
       refresh();
     });
     byId("newCurveButton").addEventListener("click", () => {
-      startNewPath();
+      deselectPath();
       refresh();
     });
     byId("removeLastButton").addEventListener("click", () => {
@@ -769,40 +793,57 @@
     return screenPosition(event).sub(state.pan).scale(1 / state.zoom);
   }
   function findNearest(pointsOfPath, cursor) {
+    const path = state.paths[state.selectedPath];
+    if (!path) return null;
     let nearest = null;
     let minDistance = hitRadius / state.zoom;
-    state.paths.forEach((path, p) => pointsOfPath(path).forEach((point, i) => {
+    pointsOfPath(path).forEach((point, i) => {
       const distance = point.distanceTo(cursor);
       if (distance <= minDistance) {
         minDistance = distance;
-        nearest = { path: p, index: i };
+        nearest = { path: state.selectedPath, index: i };
       }
-    }));
+    });
+    return nearest;
+  }
+  function findPath(cursor) {
+    const methods = Object.values(CurvatureMethod).filter((method) => state.display[method].show);
+    let nearest = -1;
+    let minDistance = hitRadius / state.zoom;
+    state.paths.forEach((path, p) => {
+      for (const piece of path.curves.flatMap((curve) => methods.flatMap((method) => displayCurves(curve, method)))) {
+        const distance = piece.distanceTo(cursor);
+        if (distance <= minDistance) {
+          minDistance = distance;
+          nearest = p;
+        }
+      }
+    });
     return nearest;
   }
   function updateHover(cursor) {
     state.hoveredPoint = findNearest((path) => path.points(), cursor);
     state.hoveredHandle = state.hoveredPoint ? null : findNearest((path) => getAnchors(path).map(handlePosition), cursor);
+    const isOverHandle = state.hoveredPoint || state.hoveredHandle;
+    state.hoveredPath = state.mode === "edit" /* EDIT */ && !isOverHandle ? findPath(cursor) : -1;
   }
   function addPointAt(cursor) {
     const { x, y } = pointAt(state.hoveredPoint) ?? cursor;
     state.hoveredPoint = addPoint(new Vec2(x, y));
   }
   function grab(cursor) {
-    const isPoint = state.hoveredPoint !== null;
-    const target = state.hoveredPoint ?? state.hoveredHandle;
-    if (!target) {
-      state.selectedPoint = null;
-      state.selectedHandle = null;
-      return;
-    }
-    const ref = { path: activatePath(target.path), index: target.index };
-    state.selectedPoint = state.hoveredPoint = isPoint ? ref : null;
-    state.selectedHandle = state.hoveredHandle = isPoint ? null : ref;
-    if (isPoint) {
-      setDrag({ kind: "point", ref, offset: cursor.sub(pointAt(ref)) });
+    state.selectedPoint = state.hoveredPoint;
+    state.selectedHandle = state.hoveredHandle;
+    const point = pointAt(state.selectedPoint);
+    if (state.selectedPoint && point) {
+      setDrag({ kind: "point", ref: state.selectedPoint, offset: cursor.sub(point) });
+    } else if (state.selectedHandle) {
+      setDrag({ kind: "handle", ref: state.selectedHandle });
+    } else if (state.hoveredPath !== -1) {
+      selectPath(state.hoveredPath);
+      updateHover(cursor);
     } else {
-      setDrag({ kind: "handle", ref });
+      deselectPath();
     }
   }
   function onMouseDown(event) {
@@ -863,7 +904,7 @@
         break;
       case "KeyN":
         if (drag) return;
-        startNewPath();
+        deselectPath();
         refresh();
         break;
       case "KeyD":
