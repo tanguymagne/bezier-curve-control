@@ -59,6 +59,7 @@ const curvatureValue = byId("curvatureValue");
 
 // One row per method, with one checkbox per display option
 const curveRows = [...document.querySelectorAll<HTMLElement>(".curve-table [data-method]")].map(row => ({
+    row,
     options: state.display[row.dataset.method as CurvatureMethod],
     checkboxes: [...row.querySelectorAll<HTMLInputElement>("input[data-option]")].map(input => ({
         input,
@@ -155,13 +156,20 @@ export function setupUI(): void {
         });
     }
 
-    for (const { options, checkboxes } of curveRows) {
+    for (const { row, options, checkboxes } of curveRows) {
         for (const { input, option } of checkboxes) {
             input.addEventListener("change", () => {
                 options[option] = input.checked;
                 refresh();
             });
         }
+        // shows only this curve (its two clicks have toggled it twice: no change)
+        const show = row.querySelector<HTMLInputElement>('input[data-option="show"]');
+        row.querySelector("th")?.addEventListener("dblclick", () => {
+            if (!show || show.disabled) return;
+            for (const other of curveRows) other.options.show = other.options === options;
+            refresh();
+        });
     }
 
     setupSlider("scaleSlider", "scaleValue", "curvatureScale", 0);

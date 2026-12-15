@@ -1314,6 +1314,7 @@
   var curvatureLabel = byId("curvatureCurve");
   var curvatureValue = byId("curvatureValue");
   var curveRows = [...document.querySelectorAll(".curve-table [data-method]")].map((row) => ({
+    row,
     options: state.display[row.dataset.method],
     checkboxes: [...row.querySelectorAll("input[data-option]")].map((input) => ({
       input,
@@ -1390,13 +1391,19 @@
         refresh();
       });
     }
-    for (const { options, checkboxes } of curveRows) {
+    for (const { row, options, checkboxes } of curveRows) {
       for (const { input, option } of checkboxes) {
         input.addEventListener("change", () => {
           options[option] = input.checked;
           refresh();
         });
       }
+      const show = row.querySelector('input[data-option="show"]');
+      row.querySelector("th")?.addEventListener("dblclick", () => {
+        if (!show || show.disabled) return;
+        for (const other of curveRows) other.options.show = other.options === options;
+        refresh();
+      });
     }
     setupSlider("scaleSlider", "scaleValue", "curvatureScale", 0);
     setupSlider("normalStepSlider", "normalStepValue", "normalStep", 3);
