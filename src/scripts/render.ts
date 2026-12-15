@@ -3,7 +3,7 @@ import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { BezierCurve } from "./bezierCurve.js";
 import { displayCurves } from "./splits.js";
-import { getAnchors, handlePosition } from "./anchors.js";
+import { getHandles, handlePosition } from "./anchors.js";
 import { theme, curveColor } from "./theme.js";
 import { DrawingContext, SvgContext, Box, union } from "./svgContext.js";
 
@@ -321,14 +321,14 @@ function renderCurvatureHandles(): void {
     const path = selectedPath();
     if (!path) return;
 
-    getAnchors(path).forEach((anchor, j) => {
-        const { x, y } = handlePosition(anchor);
-        const ref = { path: state.selectedPath, index: j };
+    getHandles(path).forEach((handle, i) => {
+        const { x, y } = handlePosition(handle);
+        const ref = { path: state.selectedPath, index: i };
         const isSelected = sameRef(ref, state.selectedHandle);
         const isActive = isSelected || sameRef(ref, state.hoveredHandle);
 
         setStroke(theme.handle, 1, [4, 4]);
-        strokePolyline(anchor.point, new Vec2(x, y));
+        strokePolyline(handle.point, new Vec2(x, y));
 
         const size = px(isActive ? 6 : 4);
         ctx.fillStyle = theme.handle;

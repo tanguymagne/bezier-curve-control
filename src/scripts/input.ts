@@ -7,7 +7,7 @@ import { canvas } from "./render.js";
 import { refresh, setMode, fitAll } from "./ui.js";
 import { addPoint, movePoint, removeLast, deselectPath, selectPath } from "./editing.js";
 import { displayCurves } from "./splits.js";
-import { getAnchors, handlePosition, dragHandle } from "./anchors.js";
+import { getHandles, handlePosition, dragHandle } from "./anchors.js";
 
 const hitRadius = 8; // in pixels
 
@@ -70,7 +70,7 @@ function findPath(cursor: Vec2): number {
 // Points have priority over curvature handles, and both over curves.
 function updateHover(cursor: Vec2): void {
     state.hoveredPoint = findNearest(path => path.points(), cursor);
-    state.hoveredHandle = state.hoveredPoint ? null : findNearest(path => getAnchors(path).map(handlePosition), cursor);
+    state.hoveredHandle = state.hoveredPoint ? null : findNearest(path => getHandles(path).map(handlePosition), cursor);
     const isOverHandle = state.hoveredPoint || state.hoveredHandle;
     state.hoveredPath = state.mode === Mode.EDIT && !isOverHandle ? findPath(cursor) : -1;
 }
@@ -127,7 +127,7 @@ function onMouseMove(event: MouseEvent): void {
             movePoint(state.paths[drag.ref.path], drag.ref.index, cursor.sub(drag.offset));
             break;
         case "handle":
-            dragHandle(getAnchors(state.paths[drag.ref.path])[drag.ref.index], cursor);
+            dragHandle(getHandles(state.paths[drag.ref.path])[drag.ref.index], cursor);
             break;
         default:
             updateHover(cursor);

@@ -1,69 +1,87 @@
-import { state, PointRef, Continuity } from "./state.js";
+import { state, Continuity } from "./state.js";
 import { Path } from "./path.js";
 import { Vec2 } from "./vec2.js";
 import { BezierCurve } from "./bezierCurve.js";
 
-// An anchor is a main point: the start of the first curve or the end of any curve.
-// Each one has a curvature handle on its normal, at the tip of the curvature comb.
-export interface Anchor {
+// A curvature handle sits on the normal of a main point, at the tip of the curvature comb.
+// It sets the curvature at the end of `before` and at the start of `after`, whichever it has.
+// A G2 joint has one handle for both of its curves, any other joint one for each.
+export interface CurvatureHandle {
+    anchor: number;         // index of the main point: j is the start of curve j
     point: Vec2;
     normal: Vec2;
     curvature: number;
-    before?: BezierCurve;   // curve ending at the anchor
-    after?: BezierCurve;    // curve starting at the anchor
+    before?: BezierCurve;   // curve ending at the main point
+    after?: BezierCurve;    // curve starting at the main point
 }
 
-// Anchor j is the start of curve j. On a closed curve the first and last anchors are the same.
-export function getAnchors(path: Path): Anchor[] {
+// The handles of the main points in order, the side before a joint first.
+// On a closed path the first and last main points are the same.
+export function getHandles(path: Path): CurvatureHandle[] {
     const { curves } = path;
     if (curves.length === 0) return [];
     const isClosed = path.isClosed();
 
-    const anchors: Anchor[] = curves.map((curve, j) => {
-        const before = j > 0 ? curves[j - 1] : (isClosed ? curves.at(-1) : undefined);
-        return before ? anchorAtEnd(before, curve) : {
-            point: curve.a,
-            normal: curve.normal(0),
-            curvature: curve.targetCurvature(0),
-            after: curve
-        };
+    const handles: CurvatureHandle[] = [];
+    curves.forEach((after, j) => {
+        const before = j > 0 ? curves[j - 1] : (isClosed ? curves[curves.length - 1] : undefined);
+        if (before && after.continuity === Continuity.G2) {
+            handles.push({ ...handleAtEnd(j, before), after });
+            return;
+        }
+        if (before) handles.push(handleAtEnd(j, before));
+        handles.push({ anchor: j, point: after.a, normal: after.normal(0), curvature: after.targetCurvature(0), after });
     });
     if (!isClosed) {
-        anchors.push(anchorAtEnd(curves[curves.length - 1]));
+        handles.push(handleAtEnd(curves.length, curves[curves.length - 1]));
     }
-    return anchors;
+    return handles;
 }
 
-function anchorAtEnd(before: BezierCurve, after?: BezierCurve): Anchor {
-    return {
-        point: before.d,
-        normal: before.normal(1),
-        curvature: before.targetCurvature(1),
-        before,
-        after
-    };
+function handleAtEnd(anchor: number, before: BezierCurve): CurvatureHandle {
+    return { anchor, point: before.d, normal: before.normal(1), curvature: before.targetCurvature(1), before };
 }
 
-export function handlePosition(anchor: Anchor): Vec2 {
-    return anchor.point.add(anchor.normal.scale(-anchor.curvature * state.curvatureScale));
+export function handlePosition(handle: CurvatureHandle): Vec2 {
+    return handle.point.add(handle.normal.scale(-handle.curvature * state.curvatureScale));
 }
 
 // Imposes the curvature for which the handle is at the cursor, projected on the normal.
-// A G2 joint becomes G1: its curvature is no longer computed but set by hand.
-export function dragHandle(anchor: Anchor, cursor: Vec2): void {
-    if (anchor.before && anchor.after?.continuity === Continuity.G2) anchor.after.continuity = Continuity.G1;
-    const curvature = -cursor.sub(anchor.point).dot(anchor.normal) / state.curvatureScale;
-    if (anchor.before) anchor.before.curvatureEnd = curvature;
-    if (anchor.after) anchor.after.curvatureStart = curvature;
+// The handle of a G2 joint sets both sides, which keeps the joint G2.
+export function dragHandle(handle: CurvatureHandle, cursor: Vec2): void {
+    const curvature = -cursor.sub(handle.point).dot(handle.normal) / state.curvatureScale;
+    if (handle.before) handle.before.curvatureEnd = curvature;
+    if (handle.after) handle.after.curvatureStart = curvature;
 }
 
-// Anchor whose handle or main point is selected, or null.
-export function selectedAnchor(): PointRef | null {
-    if (state.selectedHandle) return state.selectedHandle;
+// The curvatures shown for the selected handle, or for the handles of the selected main point
+export interface SelectedCurvature {
+    path: number;
+    anchor: number;
+    side?: "before" | "after";  // when a handle on one side of a joint is selected
+    curvatures: number[];       // two for a main point between curves that are not G2
+}
+
+export function selectedCurvature(): SelectedCurvature | null {
+    if (state.selectedHandle) {
+        const { path, index } = state.selectedHandle;
+        const handles = getHandles(state.paths[path]);
+        const handle = handles[index];
+        if (!handle) return null;
+        const isOneSide = handles.filter(other => other.anchor === handle.anchor).length > 1;
+        return {
+            path,
+            anchor: handle.anchor,
+            side: isOneSide ? (handle.before ? "before" : "after") : undefined,
+            curvatures: [handle.curvature]
+        };
+    }
     if (!state.selectedPoint) return null;
 
     const { path, index } = state.selectedPoint;
     const last = state.paths[path].lastAnchor();
     if (last === 0 || index > last || index % 3 !== 0) return null;
-    return { path, index: state.paths[path].isClosed() && index === last ? 0 : index / 3 };
+    const anchor = state.paths[path].isClosed() && index === last ? 0 : index / 3;
+    const handles = getHandles(state.paths[path]).filter(handle => handle.anchor === anchor);
+    return { path, anchor, curvatures: handles.map(handle => handle.curvature) };
 }

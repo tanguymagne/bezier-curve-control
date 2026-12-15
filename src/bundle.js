@@ -274,49 +274,57 @@
   }
 
   // src/scripts/anchors.ts
-  function getAnchors(path) {
+  function getHandles(path) {
     const { curves } = path;
     if (curves.length === 0) return [];
     const isClosed = path.isClosed();
-    const anchors = curves.map((curve, j) => {
-      const before = j > 0 ? curves[j - 1] : isClosed ? curves.at(-1) : void 0;
-      return before ? anchorAtEnd(before, curve) : {
-        point: curve.a,
-        normal: curve.normal(0),
-        curvature: curve.targetCurvature(0),
-        after: curve
-      };
+    const handles = [];
+    curves.forEach((after, j) => {
+      const before = j > 0 ? curves[j - 1] : isClosed ? curves[curves.length - 1] : void 0;
+      if (before && after.continuity === "g2" /* G2 */) {
+        handles.push({ ...handleAtEnd(j, before), after });
+        return;
+      }
+      if (before) handles.push(handleAtEnd(j, before));
+      handles.push({ anchor: j, point: after.a, normal: after.normal(0), curvature: after.targetCurvature(0), after });
     });
     if (!isClosed) {
-      anchors.push(anchorAtEnd(curves[curves.length - 1]));
+      handles.push(handleAtEnd(curves.length, curves[curves.length - 1]));
     }
-    return anchors;
+    return handles;
   }
-  function anchorAtEnd(before, after) {
-    return {
-      point: before.d,
-      normal: before.normal(1),
-      curvature: before.targetCurvature(1),
-      before,
-      after
-    };
+  function handleAtEnd(anchor, before) {
+    return { anchor, point: before.d, normal: before.normal(1), curvature: before.targetCurvature(1), before };
   }
-  function handlePosition(anchor) {
-    return anchor.point.add(anchor.normal.scale(-anchor.curvature * state.curvatureScale));
+  function handlePosition(handle) {
+    return handle.point.add(handle.normal.scale(-handle.curvature * state.curvatureScale));
   }
-  function dragHandle(anchor, cursor) {
-    if (anchor.before && anchor.after?.continuity === "g2" /* G2 */) anchor.after.continuity = "g1" /* G1 */;
-    const curvature = -cursor.sub(anchor.point).dot(anchor.normal) / state.curvatureScale;
-    if (anchor.before) anchor.before.curvatureEnd = curvature;
-    if (anchor.after) anchor.after.curvatureStart = curvature;
+  function dragHandle(handle, cursor) {
+    const curvature = -cursor.sub(handle.point).dot(handle.normal) / state.curvatureScale;
+    if (handle.before) handle.before.curvatureEnd = curvature;
+    if (handle.after) handle.after.curvatureStart = curvature;
   }
-  function selectedAnchor() {
-    if (state.selectedHandle) return state.selectedHandle;
+  function selectedCurvature() {
+    if (state.selectedHandle) {
+      const { path: path2, index: index2 } = state.selectedHandle;
+      const handles2 = getHandles(state.paths[path2]);
+      const handle = handles2[index2];
+      if (!handle) return null;
+      const isOneSide = handles2.filter((other) => other.anchor === handle.anchor).length > 1;
+      return {
+        path: path2,
+        anchor: handle.anchor,
+        side: isOneSide ? handle.before ? "before" : "after" : void 0,
+        curvatures: [handle.curvature]
+      };
+    }
     if (!state.selectedPoint) return null;
     const { path, index } = state.selectedPoint;
     const last = state.paths[path].lastAnchor();
     if (last === 0 || index > last || index % 3 !== 0) return null;
-    return { path, index: state.paths[path].isClosed() && index === last ? 0 : index / 3 };
+    const anchor = state.paths[path].isClosed() && index === last ? 0 : index / 3;
+    const handles = getHandles(state.paths[path]).filter((handle) => handle.anchor === anchor);
+    return { path, anchor, curvatures: handles.map((handle) => handle.curvature) };
   }
 
   // src/scripts/theme.ts
@@ -818,13 +826,13 @@
   function renderCurvatureHandles() {
     const path = selectedPath();
     if (!path) return;
-    getAnchors(path).forEach((anchor, j) => {
-      const { x, y } = handlePosition(anchor);
-      const ref = { path: state.selectedPath, index: j };
+    getHandles(path).forEach((handle, i) => {
+      const { x, y } = handlePosition(handle);
+      const ref = { path: state.selectedPath, index: i };
       const isSelected = sameRef(ref, state.selectedHandle);
       const isActive = isSelected || sameRef(ref, state.hoveredHandle);
       setStroke(theme.handle, 1, [4, 4]);
-      strokePolyline(anchor.point, new Vec2(x, y));
+      strokePolyline(handle.point, new Vec2(x, y));
       const size = px(isActive ? 6 : 4);
       ctx.fillStyle = theme.handle;
       ctx.fillRect(x - size, y - size, 2 * size, 2 * size);
@@ -1325,9 +1333,9 @@
         if (option !== "show") input.disabled = !options.show;
       }
     }
-    const anchor = selectedAnchor();
-    curvatureLabel.textContent = anchor ? `Curve ${anchor.path + 1}, point ${anchor.index}` : "Select a main point";
-    curvatureValue.textContent = anchor ? getAnchors(state.paths[anchor.path])[anchor.index].curvature.toFixed(4) : "\u2013";
+    const selected = selectedCurvature();
+    curvatureLabel.textContent = selected ? `Curve ${selected.path + 1}, point ${selected.anchor}${selected.side ? ` (${selected.side})` : ""}` : "Select a main point";
+    curvatureValue.textContent = selected ? selected.curvatures.map((k) => k.toFixed(4)).join(" / ") : "\u2013";
     render();
     updateContinuityPopup();
   }
@@ -1474,7 +1482,7 @@
   }
   function updateHover(cursor) {
     state.hoveredPoint = findNearest((path) => path.points(), cursor);
-    state.hoveredHandle = state.hoveredPoint ? null : findNearest((path) => getAnchors(path).map(handlePosition), cursor);
+    state.hoveredHandle = state.hoveredPoint ? null : findNearest((path) => getHandles(path).map(handlePosition), cursor);
     const isOverHandle = state.hoveredPoint || state.hoveredHandle;
     state.hoveredPath = state.mode === "edit" /* EDIT */ && !isOverHandle ? findPath(cursor) : -1;
   }
@@ -1522,7 +1530,7 @@
         movePoint(state.paths[drag.ref.path], drag.ref.index, cursor.sub(drag.offset));
         break;
       case "handle":
-        dragHandle(getAnchors(state.paths[drag.ref.path])[drag.ref.index], cursor);
+        dragHandle(getHandles(state.paths[drag.ref.path])[drag.ref.index], cursor);
         break;
       default:
         updateHover(cursor);

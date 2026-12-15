@@ -1,7 +1,7 @@
 import { state, Mode, Continuity, CurvatureMethod, DisplayOptions, fitView } from "./state.js";
 import { canvas, render, resizeCanvas, exportSvg } from "./render.js";
 import { isJoint, jointContinuity, setContinuity } from "./continuity.js";
-import { getAnchors, selectedAnchor } from "./anchors.js";
+import { selectedCurvature } from "./anchors.js";
 import { removeLast, clearAll, deselectPath, addPaths } from "./editing.js";
 import { importSvg } from "./svgImport.js";
 import { Path } from "./path.js";
@@ -82,9 +82,12 @@ export function refresh(): void {
         }
     }
 
-    const anchor = selectedAnchor();
-    curvatureLabel.textContent = anchor ? `Curve ${anchor.path + 1}, point ${anchor.index}` : "Select a main point";
-    curvatureValue.textContent = anchor ? getAnchors(state.paths[anchor.path])[anchor.index].curvature.toFixed(4) : "–";
+    // two values, before / after, for the main point of a joint that is not G2
+    const selected = selectedCurvature();
+    curvatureLabel.textContent = selected
+        ? `Curve ${selected.path + 1}, point ${selected.anchor}${selected.side ? ` (${selected.side})` : ""}`
+        : "Select a main point";
+    curvatureValue.textContent = selected ? selected.curvatures.map(k => k.toFixed(4)).join(" / ") : "–";
 
     render();
     updateContinuityPopup();

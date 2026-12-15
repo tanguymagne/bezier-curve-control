@@ -22,7 +22,7 @@ export enum CurvatureMethod {
     C2_3SPLIT = "c2-split3"
 }
 
-// A point or a curvature handle: index into paths[path].points() or getAnchors(paths[path])
+// A point or a curvature handle: index into paths[path].points() or getHandles(paths[path])
 export interface PointRef {
     path: number;
     index: number;
