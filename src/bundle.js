@@ -305,6 +305,7 @@
     return anchor.point.add(anchor.normal.scale(-anchor.curvature * state.curvatureScale));
   }
   function dragHandle(anchor, cursor) {
+    if (anchor.before && anchor.after?.continuity === "g2" /* G2 */) anchor.after.continuity = "g1" /* G1 */;
     const curvature = -cursor.sub(anchor.point).dot(anchor.normal) / state.curvatureScale;
     if (anchor.before) anchor.before.curvatureEnd = curvature;
     if (anchor.after) anchor.after.curvatureStart = curvature;
@@ -908,12 +909,19 @@
     }
     before.moveTo(joint.sub(direction.scale(lengthBefore)));
     after.b.moveTo(joint.add(direction.scale(lengthAfter)));
-    if (continuity === "g2" /* G2 */) {
-      const curvatureBefore = curveBefore.targetCurvature(1);
-      const curvatureAfter = after.targetCurvature(0);
+    updateG2Curvatures(path);
+  }
+  function updateG2Curvatures(path) {
+    const { curves } = path;
+    curves.forEach((after, i) => {
+      if (after.continuity !== "g2" /* G2 */) return;
+      const before = i > 0 ? curves[i - 1] : path.isClosed() ? curves[curves.length - 1] : void 0;
+      if (!before) return;
+      const curvatureBefore = before.curvature(1);
+      const curvatureAfter = after.curvature(0);
       const curvature = curvatureBefore * curvatureAfter <= 0 ? 0 : Math.sign(curvatureBefore) * Math.min(Math.abs(curvatureBefore), Math.abs(curvatureAfter));
-      curveBefore.curvatureEnd = after.curvatureStart = curvature;
-    }
+      before.curvatureEnd = after.curvatureStart = curvature;
+    });
   }
   function alignOppositeHandle(path, k) {
     const last = path.lastAnchor();
@@ -1002,18 +1010,19 @@
     if (!isMainPoint) {
       points[k].moveTo(target);
       alignOppositeHandle(path, k);
-      return;
-    }
-    const shift = target.sub(points[k]);
-    const isSharedEnd = path.isClosed() && (k === 0 || k === last);
-    for (const anchor of isSharedEnd ? [0, last] : [k]) {
-      points[anchor].moveTo(target);
-      for (const handle of [anchor - 1, anchor + 1]) {
-        if (handle >= 0 && handle <= last) {
-          points[handle].moveTo(points[handle].add(shift));
+    } else {
+      const shift = target.sub(points[k]);
+      const isSharedEnd = path.isClosed() && (k === 0 || k === last);
+      for (const anchor of isSharedEnd ? [0, last] : [k]) {
+        points[anchor].moveTo(target);
+        for (const handle of [anchor - 1, anchor + 1]) {
+          if (handle >= 0 && handle <= last) {
+            points[handle].moveTo(points[handle].add(shift));
+          }
         }
       }
     }
+    updateG2Curvatures(path);
   }
   function removeLast() {
     const i = state.paths[state.selectedPath] ? state.selectedPath : state.paths.length - 1;

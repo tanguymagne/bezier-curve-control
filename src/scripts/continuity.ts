@@ -24,9 +24,8 @@ export function jointContinuity(path: Path, j: number): Continuity {
 }
 
 // Sets the continuity of joint j. For G1, C1 and G2 its two handles are aligned: both take
-// the average direction, and for C1 also the average length. G2 then imposes on both sides
-// the smaller curvature of the two, or 0 if they have opposite signs. Leaving G2 frees the
-// curvature again.
+// the average direction, and for C1 also the average length. G2 then imposes a curvature,
+// kept up to date (see updateG2Curvatures). Leaving G2 frees the curvature again.
 export function setContinuity(path: Path, j: number, continuity: Continuity): void {
     const around = curvesAround(path, j);
     if (!around) return;
@@ -47,15 +46,24 @@ export function setContinuity(path: Path, j: number, continuity: Continuity): vo
     }
     before.moveTo(joint.sub(direction.scale(lengthBefore)));
     after.b.moveTo(joint.add(direction.scale(lengthAfter)));
+    updateG2Curvatures(path); // the handles moved: this joint, and maybe its neighbours
+}
 
-    if (continuity === Continuity.G2) {
-        // the curvatures of both sides, now that the tangents are aligned
-        const curvatureBefore = curveBefore.targetCurvature(1);
-        const curvatureAfter = after.targetCurvature(0);
+// Imposes on both sides of each G2 joint of the path the smaller of their natural curvatures
+// there, or 0 if they have opposite signs. Call it after the points of the path have moved.
+export function updateG2Curvatures(path: Path): void {
+    const { curves } = path;
+    curves.forEach((after, i) => {
+        if (after.continuity !== Continuity.G2) return;
+        const before = i > 0 ? curves[i - 1] : (path.isClosed() ? curves[curves.length - 1] : undefined);
+        if (!before) return;
+
+        const curvatureBefore = before.curvature(1);
+        const curvatureAfter = after.curvature(0);
         const curvature = curvatureBefore * curvatureAfter <= 0 ? 0
             : Math.sign(curvatureBefore) * Math.min(Math.abs(curvatureBefore), Math.abs(curvatureAfter));
-        curveBefore.curvatureEnd = after.curvatureStart = curvature;
-    }
+        before.curvatureEnd = after.curvatureStart = curvature;
+    });
 }
 
 // After handle k of the path has moved, realigns the handle on the other side of

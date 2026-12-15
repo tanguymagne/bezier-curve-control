@@ -2,7 +2,7 @@ import { state, PointRef, Continuity, clearSelection, resetView } from "./state.
 import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { BezierCurve } from "./bezierCurve.js";
-import { alignOppositeHandle } from "./continuity.js";
+import { alignOppositeHandle, updateG2Curvatures } from "./continuity.js";
 
 // Adds a point to the selected path, or to a new path if there is none or it is closed.
 // The next Bezier curve is created once it has all its points: 4 for the first one,
@@ -63,19 +63,19 @@ export function movePoint(path: Path, k: number, target: Vec2): void {
     if (!isMainPoint) {
         points[k].moveTo(target);
         alignOppositeHandle(path, k);
-        return;
-    }
-
-    const shift = target.sub(points[k]);
-    const isSharedEnd = path.isClosed() && (k === 0 || k === last);
-    for (const anchor of isSharedEnd ? [0, last] : [k]) {
-        points[anchor].moveTo(target);
-        for (const handle of [anchor - 1, anchor + 1]) {
-            if (handle >= 0 && handle <= last) {
-                points[handle].moveTo(points[handle].add(shift));
+    } else {
+        const shift = target.sub(points[k]);
+        const isSharedEnd = path.isClosed() && (k === 0 || k === last);
+        for (const anchor of isSharedEnd ? [0, last] : [k]) {
+            points[anchor].moveTo(target);
+            for (const handle of [anchor - 1, anchor + 1]) {
+                if (handle >= 0 && handle <= last) {
+                    points[handle].moveTo(points[handle].add(shift));
+                }
             }
         }
     }
+    updateG2Curvatures(path);
 }
 
 // Removes the last pending point or, if there is none, the last Bezier curve of the

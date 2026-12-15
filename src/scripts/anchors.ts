@@ -1,4 +1,4 @@
-import { state, PointRef } from "./state.js";
+import { state, PointRef, Continuity } from "./state.js";
 import { Path } from "./path.js";
 import { Vec2 } from "./vec2.js";
 import { BezierCurve } from "./bezierCurve.js";
@@ -49,7 +49,9 @@ export function handlePosition(anchor: Anchor): Vec2 {
 }
 
 // Imposes the curvature for which the handle is at the cursor, projected on the normal.
+// A G2 joint becomes G1: its curvature is no longer computed but set by hand.
 export function dragHandle(anchor: Anchor, cursor: Vec2): void {
+    if (anchor.before && anchor.after?.continuity === Continuity.G2) anchor.after.continuity = Continuity.G1;
     const curvature = -cursor.sub(anchor.point).dot(anchor.normal) / state.curvatureScale;
     if (anchor.before) anchor.before.curvatureEnd = curvature;
     if (anchor.after) anchor.after.curvatureStart = curvature;
