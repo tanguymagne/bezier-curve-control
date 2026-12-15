@@ -5,6 +5,7 @@ export interface DrawingContext {
     strokeStyle: string | CanvasGradient | CanvasPattern;
     lineWidth: number;
     lineJoin: CanvasLineJoin;
+    lineCap: CanvasLineCap;
     setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
     save(): void;
     restore(): void;
@@ -29,6 +30,7 @@ interface GraphicsState {
     strokeStyle: string;
     lineWidth: number;
     lineJoin: CanvasLineJoin;
+    lineCap: CanvasLineCap;
     dash: number[];
     scale: number;
     tx: number;
@@ -38,7 +40,7 @@ interface GraphicsState {
 // Records the drawing calls as SVG elements.
 export class SvgContext implements DrawingContext {
     private current: GraphicsState = {
-        fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, lineJoin: "miter",
+        fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, lineJoin: "miter", lineCap: "butt",
         dash: [], scale: 1, tx: 0, ty: 0,
     };
     private saved: GraphicsState[] = [];
@@ -56,6 +58,8 @@ export class SvgContext implements DrawingContext {
     set lineWidth(width: number) { this.current.lineWidth = width; }
     get lineJoin(): CanvasLineJoin { return this.current.lineJoin; }
     set lineJoin(join: CanvasLineJoin) { this.current.lineJoin = join; }
+    get lineCap(): CanvasLineCap { return this.current.lineCap; }
+    set lineCap(cap: CanvasLineCap) { this.current.lineCap = cap; }
 
     setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void {
         if (b !== 0 || c !== 0 || a !== d) throw new Error("SvgContext: only uniform scales are supported");
@@ -159,10 +163,11 @@ export class SvgContext implements DrawingContext {
 
     // Line widths and dashes are scaled by the transform, as on a canvas.
     private strokeAttributes(): string {
-        const { strokeStyle, lineWidth, lineJoin, dash, scale } = this.current;
+        const { strokeStyle, lineWidth, lineJoin, lineCap, dash, scale } = this.current;
         let attributes = paint("stroke", strokeStyle) + ` stroke-width="${num(lineWidth * scale)}"`;
         if (dash.length > 0) attributes += ` stroke-dasharray="${dash.map(d => num(d * scale)).join(" ")}"`;
         if (lineJoin !== "miter") attributes += ` stroke-linejoin="${lineJoin}"`;
+        if (lineCap !== "butt") attributes += ` stroke-linecap="${lineCap}"`;
         return attributes;
     }
 }

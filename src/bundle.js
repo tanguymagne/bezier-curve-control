@@ -334,6 +334,7 @@
       strokeStyle: "#000000",
       lineWidth: 1,
       lineJoin: "miter",
+      lineCap: "butt",
       dash: [],
       scale: 1,
       tx: 0,
@@ -366,6 +367,12 @@
     }
     set lineJoin(join) {
       this.current.lineJoin = join;
+    }
+    get lineCap() {
+      return this.current.lineCap;
+    }
+    set lineCap(cap) {
+      this.current.lineCap = cap;
     }
     setTransform(a, b, c, d, e, f) {
       if (b !== 0 || c !== 0 || a !== d) throw new Error("SvgContext: only uniform scales are supported");
@@ -446,10 +453,11 @@
     }
     // Line widths and dashes are scaled by the transform, as on a canvas.
     strokeAttributes() {
-      const { strokeStyle, lineWidth, lineJoin, dash, scale } = this.current;
+      const { strokeStyle, lineWidth, lineJoin, lineCap, dash, scale } = this.current;
       let attributes = paint("stroke", strokeStyle) + ` stroke-width="${num(lineWidth * scale)}"`;
       if (dash.length > 0) attributes += ` stroke-dasharray="${dash.map((d) => num(d * scale)).join(" ")}"`;
       if (lineJoin !== "miter") attributes += ` stroke-linejoin="${lineJoin}"`;
+      if (lineCap !== "butt") attributes += ` stroke-linecap="${lineCap}"`;
       return attributes;
     }
   };
@@ -492,13 +500,14 @@
   function draw(context, width, height, pixelRatio) {
     ctx = context;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, width, height);
     if (state.showGrid) renderGrid(width, height);
     ctx.save();
     ctx.translate(state.pan.x, state.pan.y);
     ctx.scale(state.zoom, state.zoom);
-    ctx.lineJoin = "round";
     if (state.showOsculatingCircles) renderOsculatingCircles();
     for (const method of Object.values(CurvatureMethod)) {
       const options = state.display[method];

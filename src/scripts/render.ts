@@ -46,6 +46,9 @@ export function exportSvg(): string {
 function draw(context: DrawingContext, width: number, height: number, pixelRatio: number): void {
     ctx = context;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    // round joints and caps for every line (resizing the canvas resets them)
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, width, height);
     if (state.showGrid) renderGrid(width, height);
@@ -54,7 +57,6 @@ function draw(context: DrawingContext, width: number, height: number, pixelRatio
     ctx.save();
     ctx.translate(state.pan.x, state.pan.y);
     ctx.scale(state.zoom, state.zoom);
-    ctx.lineJoin = "round";
 
     if (state.showOsculatingCircles) renderOsculatingCircles();
     for (const method of Object.values(CurvatureMethod)) {
