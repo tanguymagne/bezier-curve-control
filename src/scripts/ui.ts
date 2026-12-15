@@ -127,7 +127,7 @@ export function setMode(mode: Mode): void {
     refresh();
 }
 
-function setupSlider(id: string, valueId: string, key: "curvatureScale" | "stepSize", digits: number): void {
+function setupSlider(id: string, valueId: string, key: "curvatureScale" | "normalStep", digits: number): void {
     const slider = byId<HTMLInputElement>(id);
     const value = byId(valueId);
 
@@ -162,7 +162,7 @@ export function setupUI(): void {
     }
 
     setupSlider("scaleSlider", "scaleValue", "curvatureScale", 0);
-    setupSlider("stepSizeSlider", "stepSizeValue", "stepSize", 4);
+    setupSlider("normalStepSlider", "normalStepValue", "normalStep", 3);
     osculatingCheckbox.addEventListener("change", () => {
         state.showOsculatingCircles = osculatingCheckbox.checked;
         refresh();

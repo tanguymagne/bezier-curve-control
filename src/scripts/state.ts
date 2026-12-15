@@ -63,7 +63,7 @@ export const state = {
     } as Record<CurvatureMethod, DisplayOptions>,
     showOsculatingCircles: false,
     showGrid: true,
-    stepSize: 0.005,            // sampling step of the curvature comb
+    normalStep: 0.05,          // parameter step between the normals of a curvature comb, along a Bezier curve
     curvatureScale: 10000,      // length of the comb for a unit curvature
 
     zoom: 1,

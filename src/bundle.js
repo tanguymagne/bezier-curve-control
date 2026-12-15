@@ -95,8 +95,8 @@
     },
     showOsculatingCircles: false,
     showGrid: true,
-    stepSize: 5e-3,
-    // sampling step of the curvature comb
+    normalStep: 0.05,
+    // parameter step between the normals of a curvature comb, along a Bezier curve
     curvatureScale: 1e4,
     // length of the comb for a unit curvature
     zoom: 1,
@@ -585,6 +585,10 @@
   var ctx = canvasContext;
   var gridStep = 20;
   var gridMajorEvery = 5;
+  var envelopeTolerance = 0.25;
+  var envelopeMinCurveSegment = 0.5;
+  var envelopeStartSteps = 16;
+  var envelopeMaxDepth = 16;
   var maxOsculatingRadius = 1e5;
   var exportMargin = 20;
   function resizeCanvas() {
@@ -743,29 +747,44 @@
     }
   }
   function renderComb(path, method, id) {
-    const envelopes = [];
+    const pieces = path.curves.map((curve) => displayCurves(curve, method));
     group(`${id}-normals`, () => {
       setStroke(curveColor(method, 0.3), 1);
-      for (const curve of path.curves) {
-        const pieces = displayCurves(curve, method);
-        const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
-        const envelope = [];
-        for (const piece of pieces) {
+      for (const curvePieces of pieces) {
+        const steps = Math.max(1, Math.round(1 / (state.normalStep * curvePieces.length)));
+        for (const piece of curvePieces) {
           for (let i = 0; i <= steps; i++) {
-            const t = i / steps;
-            const point = piece.evaluate(t);
-            const tip = point.add(piece.normal(t).scale(-piece.curvature(t) * state.curvatureScale));
-            strokePolyline(point, tip);
-            envelope.push(tip);
+            strokePolyline(piece.evaluate(i / steps), combTip(piece, i / steps));
           }
         }
-        envelopes.push(envelope);
       }
     });
     group(`${id}-envelope`, () => {
       setStroke(curveColor(method, 0.7), 1.5);
-      for (const envelope of envelopes) strokePolyline(...envelope);
+      for (const curvePieces of pieces) strokePolyline(...curvePieces.flatMap(envelopePoints));
     });
+  }
+  function combTip(curve, t) {
+    return curve.evaluate(t).add(curve.normal(t).scale(-curve.curvature(t) * state.curvatureScale));
+  }
+  function envelopePoints(curve) {
+    const tolerance = px(envelopeTolerance);
+    const minCurveLength = px(envelopeMinCurveSegment);
+    const points = [combTip(curve, 0)];
+    const refine = (t0, p0, t1, p1, depth) => {
+      const t = (t0 + t1) / 2, p = combTip(curve, t);
+      if (depth < envelopeMaxDepth && p.distanceToSegment(p0, p1) > tolerance && curve.evaluate(t0).distanceTo(curve.evaluate(t1)) > minCurveLength) {
+        refine(t0, p0, t, p, depth + 1);
+        refine(t, p, t1, p1, depth + 1);
+      } else {
+        points.push(p1);
+      }
+    };
+    for (let i = 0; i < envelopeStartSteps; i++) {
+      const t1 = (i + 1) / envelopeStartSteps;
+      refine(i / envelopeStartSteps, points[points.length - 1], t1, combTip(curve, t1), 0);
+    }
+    return points;
   }
   function renderSplits(path, method) {
     const color = curveColor(method, 0.6);
@@ -1353,7 +1372,7 @@
       }
     }
     setupSlider("scaleSlider", "scaleValue", "curvatureScale", 0);
-    setupSlider("stepSizeSlider", "stepSizeValue", "stepSize", 4);
+    setupSlider("normalStepSlider", "normalStepValue", "normalStep", 3);
     osculatingCheckbox.addEventListener("change", () => {
       state.showOsculatingCircles = osculatingCheckbox.checked;
       refresh();

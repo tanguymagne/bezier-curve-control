@@ -1,6 +1,7 @@
 import { state, CurvatureMethod, pointAt, sameRef } from "./state.js";
 import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
+import { BezierCurve } from "./bezierCurve.js";
 import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition } from "./anchors.js";
 import { theme, curveColor } from "./theme.js";
@@ -13,6 +14,15 @@ let ctx: DrawingContext = canvasContext; // where the helpers below draw
 // Grid spacing in world units at zoom 1, with a stronger line every few steps
 const gridStep = 20;
 const gridMajorEvery = 5;
+
+// Comb envelopes are sampled uniformly, then refined where they are not straight enough: until
+// the envelope midway is within envelopeTolerance pixels of the segment. An interval where the
+// curve covers less than envelopeMinCurveSegment pixels is not refined: there, at a sharp turn,
+// the curvature is nearly infinite.
+const envelopeTolerance = 0.25;
+const envelopeMinCurveSegment = 0.5;
+const envelopeStartSteps = 16;
+const envelopeMaxDepth = 16; // halvings of an interval, in case
 
 const maxOsculatingRadius = 1e5; // beyond this the circle is essentially a line: skip it
 
@@ -218,35 +228,56 @@ function renderCurves(path: Path, method: CurvatureMethod): void {
     }
 }
 
-// Curvature comb of what is actually displayed (the pieces, if the curve is split): the normals,
-// then one continuous envelope per Bezier curve, each in a group.
+// Curvature comb of what is actually displayed (the pieces, if the curve is split): sparse
+// normals, then one continuous, finely sampled envelope per Bezier curve, each in a group.
 function renderComb(path: Path, method: CurvatureMethod, id: string): void {
-    const envelopes: Vec2[][] = [];
+    const pieces = path.curves.map(curve => displayCurves(curve, method));
     group(`${id}-normals`, () => {
         setStroke(curveColor(method, 0.3), 1);
-        for (const curve of path.curves) {
-            const pieces = displayCurves(curve, method);
+        for (const curvePieces of pieces) {
             // whole number of steps, so that the joints are always sampled
-            const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
-
-            const envelope: Vec2[] = [];
-            for (const piece of pieces) {
+            const steps = Math.max(1, Math.round(1 / (state.normalStep * curvePieces.length)));
+            for (const piece of curvePieces) {
                 for (let i = 0; i <= steps; i++) {
-                    const t = i / steps;
-                    const point = piece.evaluate(t);
-                    const tip = point.add(piece.normal(t).scale(-piece.curvature(t) * state.curvatureScale));
-                    strokePolyline(point, tip);
-                    envelope.push(tip);
+                    strokePolyline(piece.evaluate(i / steps), combTip(piece, i / steps));
                 }
             }
-            envelopes.push(envelope);
         }
     });
 
     group(`${id}-envelope`, () => {
         setStroke(curveColor(method, 0.7), 1.5);
-        for (const envelope of envelopes) strokePolyline(...envelope);
+        for (const curvePieces of pieces) strokePolyline(...curvePieces.flatMap(envelopePoints));
     });
+}
+
+// End of the comb normal at t: along the normal, at a length proportional to the curvature
+function combTip(curve: BezierCurve, t: number): Vec2 {
+    return curve.evaluate(t).add(curve.normal(t).scale(-curve.curvature(t) * state.curvatureScale));
+}
+
+// Points of the comb envelope of a Bezier curve, from t = 0 to 1
+function envelopePoints(curve: BezierCurve): Vec2[] {
+    const tolerance = px(envelopeTolerance);
+    const minCurveLength = px(envelopeMinCurveSegment);
+    const points = [combTip(curve, 0)];
+
+    // adds the points after p0 up to p1, at t0 and t1
+    const refine = (t0: number, p0: Vec2, t1: number, p1: Vec2, depth: number): void => {
+        const t = (t0 + t1) / 2, p = combTip(curve, t);
+        if (depth < envelopeMaxDepth && p.distanceToSegment(p0, p1) > tolerance
+            && curve.evaluate(t0).distanceTo(curve.evaluate(t1)) > minCurveLength) {
+            refine(t0, p0, t, p, depth + 1);
+            refine(t, p, t1, p1, depth + 1);
+        } else {
+            points.push(p1);
+        }
+    };
+    for (let i = 0; i < envelopeStartSteps; i++) {
+        const t1 = (i + 1) / envelopeStartSteps;
+        refine(i / envelopeStartSteps, points[points.length - 1], t1, combTip(curve, t1), 0);
+    }
+    return points;
 }
 
 // Handles and control points of the pieces of every split curve
