@@ -345,6 +345,13 @@
   function curveColor(method, alpha = 1) {
     return curveColors.get(method) + Math.round(alpha * 255).toString(16).padStart(2, "0");
   }
+  function curveColorOnWhite(method, alpha) {
+    const color = curveColors.get(method);
+    return "#" + [1, 3, 5].map((i) => {
+      const channel = parseInt(color.slice(i, i + 2), 16);
+      return Math.round(alpha * channel + (1 - alpha) * 255).toString(16).padStart(2, "0");
+    }).join("");
+  }
 
   // src/scripts/svgContext.ts
   var SvgContext = class {
@@ -758,7 +765,7 @@
   function renderComb(path, method, id) {
     const pieces = path.curves.map((curve) => displayCurves(curve, method));
     group(`${id}-normals`, () => {
-      setStroke(curveColor(method, 0.3), 1);
+      setStroke(curveColorOnWhite(method, 0.3), 1);
       for (const curvePieces of pieces) {
         const steps = Math.max(1, Math.round(1 / (state.normalStep * curvePieces.length)));
         for (const piece of curvePieces) {
@@ -769,7 +776,7 @@
       }
     });
     group(`${id}-envelope`, () => {
-      setStroke(curveColor(method, 0.7), 1.5);
+      setStroke(curveColorOnWhite(method, 0.7), 1.5);
       for (const curvePieces of pieces) strokePolyline(...curvePieces.flatMap(envelopePoints));
     });
   }

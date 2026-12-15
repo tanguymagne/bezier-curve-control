@@ -4,7 +4,7 @@ import { Path } from "./path.js";
 import { BezierCurve } from "./bezierCurve.js";
 import { displayCurves } from "./splits.js";
 import { getHandles, handlePosition } from "./anchors.js";
-import { theme, curveColor } from "./theme.js";
+import { theme, curveColor, curveColorOnWhite } from "./theme.js";
 import { DrawingContext, SvgContext, Box, union } from "./svgContext.js";
 
 export const canvas = document.getElementById("mainCanvas") as HTMLCanvasElement;
@@ -233,7 +233,7 @@ function renderCurves(path: Path, method: CurvatureMethod): void {
 function renderComb(path: Path, method: CurvatureMethod, id: string): void {
     const pieces = path.curves.map(curve => displayCurves(curve, method));
     group(`${id}-normals`, () => {
-        setStroke(curveColor(method, 0.3), 1);
+        setStroke(curveColorOnWhite(method, 0.3), 1);
         for (const curvePieces of pieces) {
             // whole number of steps, so that the joints are always sampled
             const steps = Math.max(1, Math.round(1 / (state.normalStep * curvePieces.length)));
@@ -246,7 +246,7 @@ function renderComb(path: Path, method: CurvatureMethod, id: string): void {
     });
 
     group(`${id}-envelope`, () => {
-        setStroke(curveColor(method, 0.7), 1.5);
+        setStroke(curveColorOnWhite(method, 0.7), 1.5);
         for (const curvePieces of pieces) strokePolyline(...curvePieces.flatMap(envelopePoints));
     });
 }
