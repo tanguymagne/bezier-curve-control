@@ -23,15 +23,21 @@ export function jointContinuity(path: Path, j: number): Continuity {
     return curvesAround(path, j)?.[1].continuity ?? Continuity.FREE;
 }
 
-// Sets the continuity of joint j, and aligns its two handles if it is G1 or C1:
-// both take the average direction, and for C1 also the average length.
+// Sets the continuity of joint j. For G1, C1 and G2 its two handles are aligned: both take
+// the average direction, and for C1 also the average length. G2 then imposes on both sides
+// the smaller curvature of the two, or 0 if they have opposite signs. Leaving G2 frees the
+// curvature again.
 export function setContinuity(path: Path, j: number, continuity: Continuity): void {
     const around = curvesAround(path, j);
     if (!around) return;
-    const [{ c: before }, after] = around;
+    const [curveBefore, after] = around;
+    if (after.continuity === Continuity.G2 && continuity !== Continuity.G2) {
+        curveBefore.curvatureEnd = after.curvatureStart = null;
+    }
     after.continuity = continuity;
     if (continuity === Continuity.FREE) return;
 
+    const before = curveBefore.c;
     const joint = after.a;
     const direction = joint.sub(before).normalize().add(after.b.sub(joint).normalize()).normalize();
     let lengthBefore = joint.distanceTo(before);
@@ -41,6 +47,15 @@ export function setContinuity(path: Path, j: number, continuity: Continuity): vo
     }
     before.moveTo(joint.sub(direction.scale(lengthBefore)));
     after.b.moveTo(joint.add(direction.scale(lengthAfter)));
+
+    if (continuity === Continuity.G2) {
+        // the curvatures of both sides, now that the tangents are aligned
+        const curvatureBefore = curveBefore.targetCurvature(1);
+        const curvatureAfter = after.targetCurvature(0);
+        const curvature = curvatureBefore * curvatureAfter <= 0 ? 0
+            : Math.sign(curvatureBefore) * Math.min(Math.abs(curvatureBefore), Math.abs(curvatureAfter));
+        curveBefore.curvatureEnd = after.curvatureStart = curvature;
+    }
 }
 
 // After handle k of the path has moved, realigns the handle on the other side of
@@ -62,7 +77,7 @@ export function alignOppositeHandle(path: Path, k: number): void {
     if (continuity === Continuity.C1) {
         opposite.moveTo(joint.add(direction));
     } else if (direction.norm() > 1e-6) {
-        // G1: the opposite handle keeps its length, unless it has none
+        // G1 and G2: the opposite handle keeps its length, unless it has none
         const length = joint.distanceTo(opposite);
         opposite.moveTo(joint.add(direction.normalize().scale(length > 1e-4 ? length : direction.norm())));
     }

@@ -10,7 +10,8 @@ export enum Mode {
 export enum Continuity {
     FREE = "free",
     G1 = "g1",  // aligned tangents
-    C1 = "c1"   // aligned tangents of equal length
+    C1 = "c1",  // aligned tangents of equal length
+    G2 = "g2"   // aligned tangents, and the same curvature imposed on both sides
 }
 
 // The values are also used in index.html (data-method) and style.css (--curve-*).

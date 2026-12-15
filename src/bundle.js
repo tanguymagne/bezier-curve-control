@@ -892,9 +892,13 @@
   function setContinuity(path, j, continuity) {
     const around = curvesAround(path, j);
     if (!around) return;
-    const [{ c: before }, after] = around;
+    const [curveBefore, after] = around;
+    if (after.continuity === "g2" /* G2 */ && continuity !== "g2" /* G2 */) {
+      curveBefore.curvatureEnd = after.curvatureStart = null;
+    }
     after.continuity = continuity;
     if (continuity === "free" /* FREE */) return;
+    const before = curveBefore.c;
     const joint = after.a;
     const direction = joint.sub(before).normalize().add(after.b.sub(joint).normalize()).normalize();
     let lengthBefore = joint.distanceTo(before);
@@ -904,6 +908,12 @@
     }
     before.moveTo(joint.sub(direction.scale(lengthBefore)));
     after.b.moveTo(joint.add(direction.scale(lengthAfter)));
+    if (continuity === "g2" /* G2 */) {
+      const curvatureBefore = curveBefore.targetCurvature(1);
+      const curvatureAfter = after.targetCurvature(0);
+      const curvature = curvatureBefore * curvatureAfter <= 0 ? 0 : Math.sign(curvatureBefore) * Math.min(Math.abs(curvatureBefore), Math.abs(curvatureAfter));
+      curveBefore.curvatureEnd = after.curvatureStart = curvature;
+    }
   }
   function alignOppositeHandle(path, k) {
     const last = path.lastAnchor();
