@@ -62,12 +62,14 @@
   };
 
   // src/scripts/state.ts
-  var CurvatureMethod = /* @__PURE__ */ ((CurvatureMethod3) => {
-    CurvatureMethod3["ORIGINAL"] = "original";
-    CurvatureMethod3["C2_2SPLIT"] = "c2-split2";
-    CurvatureMethod3["G2_2SPLIT"] = "g2-split2";
-    CurvatureMethod3["C2_3SPLIT"] = "c2-split3";
-    return CurvatureMethod3;
+  var CurvatureMethod = /* @__PURE__ */ ((CurvatureMethod2) => {
+    CurvatureMethod2["ORIGINAL"] = "original";
+    CurvatureMethod2["C2_2SPLIT"] = "c2-split2";
+    CurvatureMethod2["G2_2SPLIT"] = "g2-split2";
+    CurvatureMethod2["C2_3SPLIT"] = "c2-split3";
+    CurvatureMethod2["BLEND"] = "blend";
+    CurvatureMethod2["BLEND_G2"] = "blend-g2";
+    return CurvatureMethod2;
   })(CurvatureMethod || {});
   function sameRef(a, b) {
     return a !== null && b !== null && a.path === b.path && a.index === b.index;
@@ -91,7 +93,9 @@
       ["original" /* ORIGINAL */]: displayOptions(true),
       ["c2-split2" /* C2_2SPLIT */]: displayOptions(false),
       ["g2-split2" /* G2_2SPLIT */]: displayOptions(true),
-      ["c2-split3" /* C2_3SPLIT */]: displayOptions(false)
+      ["c2-split3" /* C2_3SPLIT */]: displayOptions(false),
+      ["blend" /* BLEND */]: displayOptions(false),
+      ["blend-g2" /* BLEND_G2 */]: displayOptions(false)
     },
     showOsculatingCircles: false,
     showGrid: true,
@@ -99,6 +103,8 @@
     // parameter step between the normals of a curvature comb, along a Bezier curve
     curvatureScale: 1e4,
     // length of the comb for a unit curvature
+    blendLambda: 0.5,
+    // 0: the split in 3, 1: the split in 2
     zoom: 1,
     pan: new Vec2(0, 0)
   };
@@ -202,6 +208,163 @@
       return imposed ?? this.curvature(t);
     }
   };
+  function lerp(u, v, t) {
+    return Vec2.combine([1 - t, u], [t, v]);
+  }
+  function splitAt(curve, t) {
+    const ab = lerp(curve.a, curve.b, t);
+    const bc = lerp(curve.b, curve.c, t);
+    const cd = lerp(curve.c, curve.d, t);
+    const abc = lerp(ab, bc, t);
+    const bcd = lerp(bc, cd, t);
+    const m = lerp(abc, bcd, t);
+    return [new BezierCurve(curve.a, ab, abc, m), new BezierCurve(m, bcd, cd, curve.d)];
+  }
+  function lengthTable(curve, n = 64) {
+    const table = [0];
+    let previous = curve.a;
+    for (let i = 1; i <= n; i++) {
+      const next = curve.evaluate(i / n);
+      table.push(table[i - 1] + next.distanceTo(previous));
+      previous = next;
+    }
+    return table;
+  }
+  function paramAtLength(table, length) {
+    const n = table.length - 1;
+    for (let i = 1; i <= n; i++) {
+      if (table[i] >= length) {
+        const span = table[i] - table[i - 1];
+        const f = span > 0 ? (length - table[i - 1]) / span : 0;
+        return (i - 1 + f) / n;
+      }
+    }
+    return 1;
+  }
+  function chooseSplit(p, q, r, x, y) {
+    const [lp, lq, lr] = [p, q, r].map((c) => lengthTable(c).at(-1));
+    const tx = lengthTable(x), ty = lengthTable(y);
+    const lx = tx.at(-1), ly = ty.at(-1);
+    const totalS = lp + lq + lr, totalT = lx + ly;
+    const fa1 = lp / totalS, fa2 = (lp + lq) / totalS;
+    const fb = lx / totalT;
+    const other = Math.abs(fa1 - fb) <= Math.abs(fa2 - fb) ? fa2 : fa1;
+    const length = other * totalT;
+    const clamp = (t) => Math.min(0.95, Math.max(0.05, t));
+    return length < lx ? { index: 0, t: clamp(paramAtLength(tx, length)) } : { index: 1, t: clamp(paramAtLength(ty, length - lx)) };
+  }
+  function polar(curve, end) {
+    const tan = curve.tangent(end);
+    const length = end === 0 ? curve.b.distanceTo(curve.a) : curve.c.distanceTo(curve.d);
+    return { angle: Math.atan2(tan.y, tan.x), length };
+  }
+  function blendHandle(source, target, end, anchor, lambda) {
+    const s = polar(source, end), g = polar(target, end);
+    const turn = Math.atan2(Math.sin(g.angle - s.angle), Math.cos(g.angle - s.angle));
+    const angle = s.angle + turn * lambda;
+    const length = s.length + (g.length - s.length) * lambda;
+    const offset = new Vec2(Math.cos(angle), Math.sin(angle)).scale(length);
+    return end === 0 ? anchor.add(offset) : anchor.sub(offset);
+  }
+  function blend2to3(p, q, r, x, y, lambda) {
+    const { index, t } = chooseSplit(p, q, r, x, y);
+    const [tp, tq, tr] = index === 0 ? [...splitAt(x, t), y] : [x, ...splitAt(y, t)];
+    const closed = p.a === r.d && x.a === y.d;
+    const p1 = lerp(p.a, tp.a, lambda);
+    const p4 = lerp(p.d, tp.d, lambda);
+    const p2 = blendHandle(p, tp, 0, p1, lambda);
+    const p3 = blendHandle(p, tp, 1, p4, lambda);
+    const q1 = p4;
+    const q4 = lerp(q.d, tq.d, lambda);
+    const q2 = blendHandle(q, tq, 0, q1, lambda);
+    const q3 = blendHandle(q, tq, 1, q4, lambda);
+    const r1 = q4;
+    const r4 = closed ? p1 : lerp(r.d, tr.d, lambda);
+    const r2 = blendHandle(r, tr, 0, r1, lambda);
+    const r3 = blendHandle(r, tr, 1, r4, lambda);
+    return [
+      new BezierCurve(p1, p2, p3, p4),
+      new BezierCurve(q1, q2, q3, q4),
+      new BezierCurve(r1, r2, r3, r4)
+    ];
+  }
+  function jointBetas(l, r) {
+    const d1 = l.firstDerivative(1), d2 = l.secondDerivative(1);
+    const beta1 = r.firstDerivative(0).norm() / d1.norm();
+    const beta2 = r.secondDerivative(0).sub(d2.scale(beta1 * beta1)).dot(d1) / d1.dot(d1);
+    return [beta1, beta2];
+  }
+  function endData(curve, end) {
+    const [o, h1, h2] = end === 0 ? [curve.a, curve.b, curve.c] : [curve.d, curve.c, curve.b];
+    const h = h1.distanceTo(o);
+    const tangent = h1.sub(o).scale(1 / h);
+    const curvature = end === 0 ? curve.curvature(0) : -curve.curvature(1);
+    return { tangent, h, s: h2.sub(h1).dot(tangent), curvature };
+  }
+  function blendEnd(o, source, target, lambda) {
+    const mix = (u, v) => u + (v - u) * lambda;
+    const { tangent } = source;
+    const h = mix(source.h, target.h);
+    const e = 1.5 * mix(source.curvature, target.curvature) * h * h;
+    const handle = o.add(tangent.scale(h));
+    return [handle, handle.add(tangent.scale(mix(source.s, target.s))).add(tangent.perp().scale(e))];
+  }
+  function solve(A, B) {
+    const n = B.length;
+    const M = A.map((row) => [...row]), X = [...B];
+    const scale = Math.max(...A.flat().map(Math.abs));
+    for (let col = 0; col < n; col++) {
+      let pivot = col;
+      for (let row = col + 1; row < n; row++) {
+        if (Math.abs(M[row][col]) > Math.abs(M[pivot][col])) pivot = row;
+      }
+      if (Math.abs(M[pivot][col]) <= 1e-12 * scale) return null;
+      [M[col], M[pivot]] = [M[pivot], M[col]];
+      [X[col], X[pivot]] = [X[pivot], X[col]];
+      for (let row = col + 1; row < n; row++) {
+        const f = M[row][col] / M[col][col];
+        for (let k = col; k < n; k++) M[row][k] -= f * M[col][k];
+        X[row] = X[row].sub(X[col].scale(f));
+      }
+    }
+    for (let col = n - 1; col >= 0; col--) {
+      let x = X[col];
+      for (let k = col + 1; k < n; k++) x = x.sub(X[k].scale(M[col][k]));
+      X[col] = x.scale(1 / M[col][col]);
+    }
+    return X;
+  }
+  function blend2to3G2(p, q, r, x, y, lambda) {
+    const { index, t } = chooseSplit(p, q, r, x, y);
+    const [tp, tq, tr] = index === 0 ? [...splitAt(x, t), y] : [x, ...splitAt(y, t)];
+    const mix = (u, v) => u + (v - u) * lambda;
+    const a = p.a, d = r.d;
+    const [p1, p2] = blendEnd(a, endData(p, 0), endData(tp, 0), lambda);
+    const [r2, r1] = blendEnd(d, endData(r, 1), endData(tr, 1), lambda);
+    if (![p1, p2, r1, r2].every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))) return null;
+    const [sb1, sb2] = jointBetas(p, q), [tb1, tb2] = jointBetas(tp, tq);
+    const [sg1, sg2] = jointBetas(q, r), [tg1, tg2] = jointBetas(tq, tr);
+    const b1 = mix(sb1, tb1), b2 = mix(sb2, tb2);
+    const g1 = mix(sg1, tg1), g2 = mix(sg2, tg2);
+    const solution = solve([
+      [-(1 + b1), 1, 0, 0],
+      [1 - b1 * b1 - b2 / 2, -2, 1, 0],
+      [0, 0, g1, -(1 + g1)],
+      [0, -g1 * g1, 2 * g1 * g1 + g2 / 2, 1 - g1 * g1 - g2 / 2]
+    ], [
+      p2.scale(-b1),
+      Vec2.combine([b1 * b1, p1], [-2 * b1 * b1 - b2 / 2, p2]),
+      r1.scale(-1),
+      Vec2.combine([2, r1], [-1, r2])
+    ]);
+    if (!solution || !solution.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))) return null;
+    const [q0, q1, q2, q3] = solution;
+    return [
+      new BezierCurve(a, p1, p2, q0),
+      new BezierCurve(q0, q1, q2, q3),
+      new BezierCurve(q3, r1, r2, d)
+    ];
+  }
 
   // src/scripts/splits.ts
   function displayCurves(curve, method) {
@@ -211,6 +374,10 @@
         return splitInThree(curve);
       case "g2-split2" /* G2_2SPLIT */:
         return splitInTwo(curve) ?? [curve];
+      case "blend" /* BLEND */:
+        return blendedSplit(curve) ?? [curve];
+      case "blend-g2" /* BLEND_G2 */:
+        return blendedSplit(curve, true) ?? [curve];
       default:
         return [curve];
     }
@@ -268,6 +435,13 @@
       new BezierCurve(a, p1, p2, k),
       new BezierCurve(k, r1, r2, d)
     ];
+  }
+  function blendedSplit(curve, keepG2 = false) {
+    const two = splitInTwo(curve);
+    if (!two) return null;
+    const [p, q, r] = splitInThree(curve);
+    const blend = keepG2 ? blend2to3G2 : blend2to3;
+    return blend(p, q, r, two[0], two[1], state.blendLambda);
   }
   function curvatureShift(tangent, curvature) {
     return tangent.perp().scale(1.5 * curvature * tangent.norm());
@@ -1143,11 +1317,11 @@
       current = end;
     };
     const addLine = (end) => {
-      addCubic(lerp(current, end, 1 / 3), lerp(current, end, 2 / 3), end);
+      addCubic(lerp2(current, end, 1 / 3), lerp2(current, end, 2 / 3), end);
     };
     const addQuadratic = (control, end) => {
       lastControl = control;
-      addCubic(lerp(current, control, 2 / 3), lerp(end, control, 2 / 3), end);
+      addCubic(lerp2(current, control, 2 / 3), lerp2(end, control, 2 / 3), end);
     };
     try {
       while (scanner.hasMore()) {
@@ -1228,7 +1402,7 @@
     endRun();
     return runs;
   }
-  function lerp(p, q, t) {
+  function lerp2(p, q, t) {
     return p.add(q.sub(p).scale(t));
   }
   function reflect(p, center) {
@@ -1313,6 +1487,7 @@
   var gridCheckbox = byId("checkGrid");
   var curvatureLabel = byId("curvatureCurve");
   var curvatureValue = byId("curvatureValue");
+  var blendLambdaSlider = byId("blendLambdaSlider");
   var curveRows = [...document.querySelectorAll(".curve-table [data-method]")].map((row) => ({
     row,
     options: state.display[row.dataset.method],
@@ -1334,6 +1509,7 @@
         if (option !== "show") input.disabled = !options.show;
       }
     }
+    blendLambdaSlider.disabled = !state.display["blend" /* BLEND */].show && !state.display["blend-g2" /* BLEND_G2 */].show;
     const selected = selectedCurvature();
     curvatureLabel.textContent = selected ? `Curve ${selected.path + 1}, point ${selected.anchor}${selected.side ? ` (${selected.side})` : ""}` : "Select a main point";
     curvatureValue.textContent = selected ? selected.curvatures.map((k) => k.toFixed(4)).join(" / ") : "\u2013";
@@ -1407,6 +1583,7 @@
     }
     setupSlider("scaleSlider", "scaleValue", "curvatureScale", 0);
     setupSlider("normalStepSlider", "normalStepValue", "normalStep", 3);
+    setupSlider("blendLambdaSlider", "blendLambdaValue", "blendLambda", 2);
     osculatingCheckbox.addEventListener("change", () => {
       state.showOsculatingCircles = osculatingCheckbox.checked;
       refresh();

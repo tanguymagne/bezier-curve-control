@@ -141,8 +141,58 @@
                             </label>
                         </td>
                     </tr>
+                    <tr data-method="blend">
+                        <th scope="row" title="Double-click to show only this curve">
+                            <label class="checkbox-label">
+                                <input type="checkbox" data-option="show">
+                                <span class="swatch"></span>
+                                <span>Blend</span>
+                            </label>
+                        </th>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" data-option="showComb" aria-label="Blend: curvature comb">
+                            </label>
+                        </td>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" data-option="showSplits" aria-label="Blend: split curves">
+                            </label>
+                        </td>
+                    </tr>
+                    <tr data-method="blend-g2">
+                        <th scope="row" title="Double-click to show only this curve">
+                            <label class="checkbox-label">
+                                <input type="checkbox" data-option="show">
+                                <span class="swatch"></span>
+                                <span><math>
+                                        <msup>
+                                            <mi>G</mi>
+                                            <mn>2</mn>
+                                        </msup>
+                                    </math> blend</span>
+                            </label>
+                        </th>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" data-option="showComb" aria-label="G2 blend: curvature comb">
+                            </label>
+                        </td>
+                        <td>
+                            <label class="checkbox-label">
+                                <input type="checkbox" data-option="showSplits" aria-label="G2 blend: split curves">
+                            </label>
+                        </td>
+                    </tr>
                 </tbody>
             </table>
+            <label class="field" title="0: the C2 split in 3, 1: the G2 split in 2">
+                <span class="field-label">
+                    <span>Blend <math><mi>λ</mi></math></span>
+                    <span id="blendLambdaValue" class="field-value"></span>
+                </span>
+                <input type="range" id="blendLambdaSlider" min="0" max="1" step="0.01" value="0.5">
+            </label>
         </section>
 
         <section class="control-group">

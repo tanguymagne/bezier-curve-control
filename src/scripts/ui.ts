@@ -56,6 +56,7 @@ const osculatingCheckbox = byId<HTMLInputElement>("checkOsculating");
 const gridCheckbox = byId<HTMLInputElement>("checkGrid");
 const curvatureLabel = byId("curvatureCurve");
 const curvatureValue = byId("curvatureValue");
+const blendLambdaSlider = byId<HTMLInputElement>("blendLambdaSlider");
 
 // One row per method, with one checkbox per display option
 const curveRows = [...document.querySelectorAll<HTMLElement>(".curve-table [data-method]")].map(row => ({
@@ -82,6 +83,8 @@ export function refresh(): void {
             if (option !== "show") input.disabled = !options.show;
         }
     }
+
+    blendLambdaSlider.disabled = !state.display[CurvatureMethod.BLEND].show && !state.display[CurvatureMethod.BLEND_G2].show;
 
     // two values, before / after, for the main point of a joint that is not G2
     const selected = selectedCurvature();
@@ -131,7 +134,7 @@ export function setMode(mode: Mode): void {
     refresh();
 }
 
-function setupSlider(id: string, valueId: string, key: "curvatureScale" | "normalStep", digits: number): void {
+function setupSlider(id: string, valueId: string, key: "curvatureScale" | "normalStep" | "blendLambda", digits: number): void {
     const slider = byId<HTMLInputElement>(id);
     const value = byId(valueId);
 
@@ -174,6 +177,7 @@ export function setupUI(): void {
 
     setupSlider("scaleSlider", "scaleValue", "curvatureScale", 0);
     setupSlider("normalStepSlider", "normalStepValue", "normalStep", 3);
+    setupSlider("blendLambdaSlider", "blendLambdaValue", "blendLambda", 2);
     osculatingCheckbox.addEventListener("change", () => {
         state.showOsculatingCircles = osculatingCheckbox.checked;
         refresh();

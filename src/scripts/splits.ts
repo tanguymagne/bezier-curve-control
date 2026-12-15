@@ -1,6 +1,6 @@
-import { CurvatureMethod } from "./state.js";
+import { CurvatureMethod, state } from "./state.js";
 import { Vec2 } from "./vec2.js";
-import { BezierCurve } from "./bezierCurve.js";
+import { BezierCurve, blend2to3, blend2to3G2 } from "./bezierCurve.js";
 
 // Curves to draw for a method: the pieces of the split if a curvature is imposed
 // and the split exists, else the curve itself.
@@ -12,6 +12,10 @@ export function displayCurves(curve: BezierCurve, method: CurvatureMethod): Bezi
             return splitInThree(curve);
         case CurvatureMethod.G2_2SPLIT:
             return splitInTwo(curve) ?? [curve];
+        case CurvatureMethod.BLEND:
+            return blendedSplit(curve) ?? [curve];
+        case CurvatureMethod.BLEND_G2:
+            return blendedSplit(curve, true) ?? [curve];
         default:
             return [curve];
     }
@@ -109,6 +113,20 @@ function splitInTwo(curve: BezierCurve): BezierCurve[] | null {
         new BezierCurve(a, p1, p2, k),
         new BezierCurve(k, r1, r2, d)
     ];
+}
+
+// ---------------------------------------------------------------------------
+// Blend of the C2 split in 3 (lambda = 0) and the G2 split in 2 (lambda = 1),
+// lambda = state.blendLambda: see blend2to3, or blend2to3G2 to stay G2 at the joints.
+// Null where the split in 2 is, or where the G2 blend has no solution.
+// ---------------------------------------------------------------------------
+function blendedSplit(curve: BezierCurve, keepG2 = false): BezierCurve[] | null {
+    const two = splitInTwo(curve);
+    if (!two) return null;
+
+    const [p, q, r] = splitInThree(curve);
+    const blend = keepG2 ? blend2to3G2 : blend2to3;
+    return blend(p, q, r, two[0], two[1], state.blendLambda);
 }
 
 // Shift, across the tangent, of the second control point after an end point that

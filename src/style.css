@@ -14,6 +14,8 @@
     --curve-g2-split2: #2d6e8e;
     --curve-c2-split2: #b27a0e;
     --curve-c2-split3: #c0452c;
+    --curve-blend: #9c3f8e;
+    --curve-blend-g2: #12867f;
 
     --canvas-background: #ffffff;
     --canvas-grid-minor: #edf1ee;
@@ -292,11 +294,23 @@ input[type="checkbox"] {
     --row-color: var(--curve-c2-split3);
 }
 
+[data-method="blend"] {
+    --row-color: var(--curve-blend);
+}
+
+[data-method="blend-g2"] {
+    --row-color: var(--curve-blend-g2);
+}
+
 /* Sliders and readouts */
 .field {
     display: flex;
     flex-direction: column;
     gap: 4px;
+}
+
+.field:has(input:disabled) {
+    opacity: 0.45;
 }
 
 .field-label {

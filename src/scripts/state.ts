@@ -19,7 +19,9 @@ export enum CurvatureMethod {
     ORIGINAL = "original",
     C2_2SPLIT = "c2-split2",    // not implemented yet
     G2_2SPLIT = "g2-split2",
-    C2_3SPLIT = "c2-split3"
+    C2_3SPLIT = "c2-split3",
+    BLEND = "blend",            // between the C2 split in 3 and the G2 split in 2, by blendLambda
+    BLEND_G2 = "blend-g2"       // the same, G2 at the joints all along
 }
 
 // A point or a curvature handle: index into paths[path].points() or getHandles(paths[path])
@@ -61,11 +63,14 @@ export const state = {
         [CurvatureMethod.C2_2SPLIT]: displayOptions(false),
         [CurvatureMethod.G2_2SPLIT]: displayOptions(true),
         [CurvatureMethod.C2_3SPLIT]: displayOptions(false),
+        [CurvatureMethod.BLEND]: displayOptions(false),
+        [CurvatureMethod.BLEND_G2]: displayOptions(false),
     } as Record<CurvatureMethod, DisplayOptions>,
     showOsculatingCircles: false,
     showGrid: true,
     normalStep: 0.05,          // parameter step between the normals of a curvature comb, along a Bezier curve
     curvatureScale: 10000,      // length of the comb for a unit curvature
+    blendLambda: 0.5,           // 0: the split in 3, 1: the split in 2
 
     zoom: 1,
     pan: new Vec2(0, 0),
