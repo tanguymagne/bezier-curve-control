@@ -4,6 +4,7 @@ import { isJoint, jointContinuity, setContinuity } from "./continuity.js";
 import { getAnchors, selectedAnchor } from "./anchors.js";
 import { removeLast, clearAll, deselectPath, addPaths } from "./editing.js";
 import { importSvg } from "./svgImport.js";
+import { Path } from "./path.js";
 
 // Saves the canvas, exactly as displayed, to an SVG file
 function downloadSvg(): void {
@@ -24,12 +25,23 @@ async function importFile(file: File): Promise<void> {
             return;
         }
         addPaths(paths);
-        const { width, height } = canvas.getBoundingClientRect();
-        fitView(paths.flatMap(path => path.points()), width, height);
+        fitPaths(paths);
         refresh();
     } catch (error) {
         alert(`Could not import ${file.name}: ${error instanceof Error ? error.message : error}`);
     }
+}
+
+// Fits the paths in the canvas; unless always is true, only if some of their points are out of view
+function fitPaths(paths: Path[], always = false): void {
+    const { width, height } = canvas.getBoundingClientRect();
+    fitView(paths.flatMap(path => path.points()), width, height, always);
+}
+
+// Zooms and pans to show all the curves
+export function fitAll(): void {
+    fitPaths(state.paths, true);
+    refresh();
 }
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -173,6 +185,7 @@ export function setupUI(): void {
         refresh();
     });
     byId("exportButton").addEventListener("click", downloadSvg);
+    byId("fitViewButton").addEventListener("click", fitAll);
     const importInput = byId<HTMLInputElement>("importInput");
     byId("importButton").addEventListener("click", () => importInput.click());
     importInput.addEventListener("change", () => {

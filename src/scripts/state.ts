@@ -90,12 +90,12 @@ export function resetView(): void {
     state.pan = new Vec2(0, 0);
 }
 
-// If some points are outside a view of width x height pixels, zooms and pans
-// so that they all fit in it, with a margin.
-export function fitView(points: Vec2[], width: number, height: number): void {
+// Zooms and pans so that the points fit in a view of width x height pixels, with a margin.
+// Unless always is true, does nothing if they are all in view already.
+export function fitView(points: Vec2[], width: number, height: number, always = false): void {
     const toScreen = (p: Vec2) => p.scale(state.zoom).add(state.pan);
     const inView = points.map(toScreen).every(p => p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
-    if (points.length === 0 || inView) return;
+    if (points.length === 0 || (inView && !always)) return;
 
     const xs = points.map(p => p.x), ys = points.map(p => p.y);
     const min = new Vec2(Math.min(...xs), Math.min(...ys));

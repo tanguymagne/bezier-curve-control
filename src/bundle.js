@@ -118,10 +118,10 @@
     state.zoom = 1;
     state.pan = new Vec2(0, 0);
   }
-  function fitView(points, width, height) {
+  function fitView(points, width, height, always = false) {
     const toScreen = (p) => p.scale(state.zoom).add(state.pan);
     const inView = points.map(toScreen).every((p) => p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
-    if (points.length === 0 || inView) return;
+    if (points.length === 0 || inView && !always) return;
     const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
     const min = new Vec2(Math.min(...xs), Math.min(...ys));
     const max = new Vec2(Math.max(...xs), Math.max(...ys));
@@ -1096,12 +1096,19 @@
         return;
       }
       addPaths(paths);
-      const { width, height } = canvas.getBoundingClientRect();
-      fitView(paths.flatMap((path) => path.points()), width, height);
+      fitPaths(paths);
       refresh();
     } catch (error) {
       alert(`Could not import ${file.name}: ${error instanceof Error ? error.message : error}`);
     }
+  }
+  function fitPaths(paths, always = false) {
+    const { width, height } = canvas.getBoundingClientRect();
+    fitView(paths.flatMap((path) => path.points()), width, height, always);
+  }
+  function fitAll() {
+    fitPaths(state.paths, true);
+    refresh();
   }
   function byId(id) {
     return document.getElementById(id);
@@ -1222,6 +1229,7 @@
       refresh();
     });
     byId("exportButton").addEventListener("click", downloadSvg);
+    byId("fitViewButton").addEventListener("click", fitAll);
     const importInput = byId("importInput");
     byId("importButton").addEventListener("click", () => importInput.click());
     importInput.addEventListener("change", () => {
@@ -1374,6 +1382,9 @@
       case "KeyR":
         resetView();
         refresh();
+        break;
+      case "KeyF":
+        fitAll();
         break;
       case "KeyO":
         state.showOsculatingCircles = !state.showOsculatingCircles;

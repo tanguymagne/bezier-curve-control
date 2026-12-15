@@ -131,6 +131,14 @@ h2 {
     border-bottom-right-radius: 0;
 }
 
+/* Bottom left corner of the canvas */
+.fit-view-button {
+    position: fixed;
+    left: 12px;
+    bottom: 12px;
+    box-shadow: 0 2px 8px rgb(35 40 42 / 0.15);
+}
+
 /* Continuity of the selected joint, next to it on the canvas */
 .continuity-popup {
     position: fixed;

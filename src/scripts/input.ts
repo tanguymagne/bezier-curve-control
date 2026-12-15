@@ -4,7 +4,7 @@ import { state, Mode, CurvatureMethod, PointRef, pointAt, resetView, minZoom, ma
 import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { canvas } from "./render.js";
-import { refresh, setMode } from "./ui.js";
+import { refresh, setMode, fitAll } from "./ui.js";
 import { addPoint, movePoint, removeLast, deselectPath, selectPath } from "./editing.js";
 import { displayCurves } from "./splits.js";
 import { getAnchors, handlePosition, dragHandle } from "./anchors.js";
@@ -178,6 +178,9 @@ function onKeyDown(event: KeyboardEvent): void {
         case "KeyR":
             resetView();
             refresh();
+            break;
+        case "KeyF":
+            fitAll();
             break;
         case "KeyO":
             state.showOsculatingCircles = !state.showOsculatingCircles;
