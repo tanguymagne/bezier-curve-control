@@ -1058,6 +1058,12 @@
     }
     clearSelection();
   }
+  function deleteSelectedPath() {
+    if (!state.paths[state.selectedPath]) return;
+    state.paths.splice(state.selectedPath, 1);
+    state.selectedPath = -1;
+    clearSelection();
+  }
   function addPaths(paths) {
     deselectPath();
     clearSelection();
@@ -1583,6 +1589,13 @@
       case "KeyD":
         if (drag) return;
         removeLast();
+        refresh();
+        break;
+      case "Delete":
+      case "Backspace":
+        if (drag) return;
+        event.preventDefault();
+        deleteSelectedPath();
         refresh();
         break;
       case "KeyR":

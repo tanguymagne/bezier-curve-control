@@ -103,6 +103,14 @@ export function removeLast(): void {
     clearSelection();
 }
 
+// Deletes the selected path, if any.
+export function deleteSelectedPath(): void {
+    if (!state.paths[state.selectedPath]) return;
+    state.paths.splice(state.selectedPath, 1);
+    state.selectedPath = -1;
+    clearSelection();
+}
+
 // Adds paths made elsewhere (by an import), after the existing ones. None is selected.
 export function addPaths(paths: Path[]): void {
     deselectPath();

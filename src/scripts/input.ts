@@ -5,7 +5,7 @@ import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { canvas } from "./render.js";
 import { refresh, setMode, fitAll } from "./ui.js";
-import { addPoint, movePoint, removeLast, deselectPath, selectPath } from "./editing.js";
+import { addPoint, movePoint, removeLast, deselectPath, selectPath, deleteSelectedPath } from "./editing.js";
 import { displayCurves } from "./splits.js";
 import { getHandles, handlePosition, dragHandle } from "./anchors.js";
 
@@ -173,6 +173,13 @@ function onKeyDown(event: KeyboardEvent): void {
         case "KeyD":
             if (drag) return; // the dragged point could be removed
             removeLast();
+            refresh();
+            break;
+        case "Delete":
+        case "Backspace":
+            if (drag) return; // the dragged point would be gone
+            event.preventDefault(); // Backspace can go back in history in some browsers
+            deleteSelectedPath();
             refresh();
             break;
         case "KeyR":
