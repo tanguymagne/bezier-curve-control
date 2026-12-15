@@ -1,7 +1,9 @@
+import { CurvatureMethod } from "./state.js";
+
 // Canvas colours, defined as custom properties in style.css.
 const rootStyle = getComputedStyle(document.documentElement);
 
-export function cssColor(name: string): string {
+function cssColor(name: string): string {
     return rootStyle.getPropertyValue(name).trim();
 }
 
@@ -14,3 +16,9 @@ export const theme = {
     handle: cssColor("--canvas-handle"),
     osculating: cssColor("--canvas-osculating"),
 };
+
+const curveColors = new Map(Object.values(CurvatureMethod).map(method => [method, cssColor(`--curve-${method}`)]));
+
+export function curveColor(method: CurvatureMethod, alpha: number = 1): string {
+    return curveColors.get(method) + Math.round(alpha * 255).toString(16).padStart(2, "0");
+}

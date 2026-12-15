@@ -41,26 +41,25 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr class="row-original">
+                    <tr data-method="original">
                         <th scope="row">
                             <label class="checkbox-label">
-                                <input type="checkbox" id="originalCurve">
+                                <input type="checkbox" data-option="show">
                                 <span class="swatch"></span>
                                 <span>Original</span>
                             </label>
                         </th>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="originalCurveCurvature"
-                                    aria-label="Original: curvature comb">
+                                <input type="checkbox" data-option="showComb" aria-label="Original: curvature comb">
                             </label>
                         </td>
                         <td></td>
                     </tr>
-                    <tr class="row-g2-split2">
+                    <tr data-method="g2-split2">
                         <th scope="row">
                             <label class="checkbox-label">
-                                <input type="checkbox" id="g2Split2Curve">
+                                <input type="checkbox" data-option="show">
                                 <span class="swatch"></span>
                                 <span><math>
                                         <msup>
@@ -72,20 +71,19 @@
                         </th>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="g2Split2CurveCurvature"
-                                    aria-label="G2, 2 splits: curvature comb">
+                                <input type="checkbox" data-option="showComb" aria-label="G2, 2 splits: curvature comb">
                             </label>
                         </td>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="g2Split2CurveSplit" aria-label="G2, 2 splits: split curves">
+                                <input type="checkbox" data-option="showSplits" aria-label="G2, 2 splits: split curves">
                             </label>
                         </td>
                     </tr>
-                    <tr class="row-c2-split2">
+                    <tr data-method="c2-split2">
                         <th scope="row">
                             <label class="checkbox-label">
-                                <input type="checkbox" id="c2Split2Curve" disabled>
+                                <input type="checkbox" data-option="show" disabled>
                                 <span class="swatch"></span>
                                 <span><math>
                                         <msup>
@@ -97,20 +95,19 @@
                         </th>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="c2Split2CurveCurvature"
-                                    aria-label="C2, 2 splits: curvature comb">
+                                <input type="checkbox" data-option="showComb" aria-label="C2, 2 splits: curvature comb">
                             </label>
                         </td>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="c2Split2CurveSplit" aria-label="C2, 2 splits: split curves">
+                                <input type="checkbox" data-option="showSplits" aria-label="C2, 2 splits: split curves">
                             </label>
                         </td>
                     </tr>
-                    <tr class="row-c2-split3">
+                    <tr data-method="c2-split3">
                         <th scope="row">
                             <label class="checkbox-label">
-                                <input type="checkbox" id="c2Split3Curve">
+                                <input type="checkbox" data-option="show">
                                 <span class="swatch"></span>
                                 <span><math>
                                         <msup>
@@ -122,13 +119,12 @@
                         </th>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="c2Split3CurveCurvature"
-                                    aria-label="C2, 3 splits: curvature comb">
+                                <input type="checkbox" data-option="showComb" aria-label="C2, 3 splits: curvature comb">
                             </label>
                         </td>
                         <td>
                             <label class="checkbox-label">
-                                <input type="checkbox" id="c2Split3CurveSplit" aria-label="C2, 3 splits: split curves">
+                                <input type="checkbox" data-option="showSplits" aria-label="C2, 3 splits: split curves">
                             </label>
                         </td>
                     </tr>
@@ -162,7 +158,9 @@
             </label>
         </section>
 
-        <section class="control-group">
+        <section class="action-row">
+            <button type="button" id="removeLastButton" class="btn"
+                title="Remove the last point or curve">Remove last<kbd>D</kbd></button>
             <button type="button" id="clearButton" class="btn btn-clear">Clear</button>
         </section>
 

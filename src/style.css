@@ -58,6 +58,14 @@ body {
     cursor: crosshair;
 }
 
+#mainCanvas[data-mode="edit"] {
+    cursor: default;
+}
+
+#mainCanvas.dragging {
+    cursor: grabbing;
+}
+
 #mainCanvas:focus-visible {
     outline: none;
 }
@@ -117,6 +125,16 @@ h2 {
 .button-row .btn:not(:last-child) {
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
+}
+
+.action-row {
+    display: flex;
+    gap: 8px;
+}
+
+.action-row .btn {
+    flex: auto;
+    white-space: nowrap;
 }
 
 .btn {
@@ -219,24 +237,24 @@ input[type="checkbox"] {
     border-top: 3px solid var(--row-color);
 }
 
-.row-original {
+[data-method="original"] {
     --row-color: var(--curve-original);
 }
 
-.row-original .swatch {
+[data-method="original"] .swatch {
     border-top-style: dashed;
     border-top-width: 2px;
 }
 
-.row-g2-split2 {
+[data-method="g2-split2"] {
     --row-color: var(--curve-g2-split2);
 }
 
-.row-c2-split2 {
+[data-method="c2-split2"] {
     --row-color: var(--curve-c2-split2);
 }
 
-.row-c2-split3 {
+[data-method="c2-split3"] {
     --row-color: var(--curve-c2-split3);
 }
 

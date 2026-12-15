@@ -1,156 +1,118 @@
-import { Point } from "./point.js"
-import { BezierCurve } from "./bezierCurve.js"
-import { state, CurvatureMethod } from "./setUp.js"
-import { Vector } from "./vector.js";
-import { linearCombination } from "./geometricFunctions.js";
+import { CurvatureMethod } from "./state.js";
+import { Vec2 } from "./vec2.js";
+import { BezierCurve } from "./bezierCurve.js";
 
-function computeThreeSplitPoints(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): [Point, Point] {
-    const lambda = state.lambda;
-    const oneLambda = 1 - lambda;
-    const { a, b, c, d } = curve;
+// Curves to draw for a method: the pieces of the split if a curvature is imposed
+// and the split exists, else the curve itself.
+export function displayCurves(curve: BezierCurve, method: CurvatureMethod): BezierCurve[] {
+    if (curve.curvatureStart === null && curve.curvatureEnd === null) return [curve];
 
-    let r1 = linearCombination([lambda * lambda, b], [2 * oneLambda * lambda, c], [oneLambda * oneLambda, d]);
-    let p2 = linearCombination([oneLambda * oneLambda, a], [2 * oneLambda * lambda, b], [lambda * lambda, c]);
-
-    const oldEndCurvature = curve.curvature(1);
-    const oldStartcurvature = curve.curvature(0);
-
-    if (kappaEnd !== null) {
-        const u = new Vector(d, c);                                  // d - c
-        let bStar: Point;
-        const deltaStar = Vector.scale(Vector.perp(u).normalize(), 1.5 * u.norm() * u.norm() * (kappaEnd - oldEndCurvature));
-        bStar = Point.addVector(b, deltaStar);
-
-        r1 = linearCombination([lambda * lambda, bStar], [2 * oneLambda * lambda, c], [oneLambda * oneLambda, d]);
+    switch (method) {
+        case CurvatureMethod.C2_3SPLIT:
+            return splitInThree(curve);
+        case CurvatureMethod.G2_2SPLIT:
+            return splitInTwo(curve) ?? [curve];
+        default:
+            return [curve];
     }
-
-    if (kappaStart !== null) {
-        const u = new Vector(b, a);                                  // b - a
-        let cStar: Point;
-        const deltaStar = Vector.scale(Vector.perp(u).normalize(), 1.5 * u.norm() * u.norm() * (kappaStart - oldStartcurvature));
-        cStar = Point.addVector(c, deltaStar);
-
-        p2 = linearCombination([oneLambda * oneLambda, a], [2 * oneLambda * lambda, b], [lambda * lambda, cStar]);
-
-    }
-    return [r1, p2];
 }
 
-// Splits the curve in 3 pieces (state.lambda) imposing the curvature at a (kappaStart)
-// and/or at d (kappaEnd); null means "keep the original curvature at that end".
-export function splitWithCurvatures(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): BezierCurve[] {
-    const { a, b, c, d } = curve
-    const lambda = state.lambda;
-    const oneLambda = 1 - lambda;
+// ---------------------------------------------------------------------------
+// C2 split in 3 pieces at LAMBDA and 1 - LAMBDA.
+// P = (p0, p1, p2, q0), Q = (q0, q1, q2, q3), R = (q3, r1, r2, r3).
+// P and R are the ends of the De Casteljau splits, with p2 and r1 shifted to get
+// the target curvatures; Q is then given by the C2 conditions at q0 and q3.
+// ---------------------------------------------------------------------------
+const LAMBDA = 0.33;
 
-    //point known by no computation
-    const p0 = a
-    const p1 = linearCombination([oneLambda, a], [lambda, b])
-    const r2 = linearCombination([lambda, c], [oneLambda, d])
-    const r3 = d;
+function splitInThree(curve: BezierCurve): BezierCurve[] {
+    const { a, b, c, d } = curve;
+    const l = LAMBDA;
+    const m = 1 - LAMBDA;
 
-    const [r1, p2] = computeThreeSplitPoints(curve, kappaStart, kappaEnd);
+    // Moving c (resp. b) across the tangent changes only the curvature at a (resp. d).
+    const cStar = c.add(curvatureShift(b.sub(a), curve.targetCurvature(0) - curve.curvature(0)));
+    const bStar = b.add(curvatureShift(d.sub(c), curve.targetCurvature(1) - curve.curvature(1)));
 
-    //compute the inter points
-    const q0 = linearCombination([7 / 6, p2], [-1 / 3, p1], [1 / 3, r1], [-1 / 6, r2]);
-    const q3 = linearCombination([7 / 6, r1], [-1 / 3, r2], [1 / 3, p2], [-1 / 6, p1]);
-    const q1 = linearCombination([2, q0], [-1, p2]);
-    const q2 = linearCombination([2, q3], [-1, r1]);
+    const p1 = Vec2.combine([m, a], [l, b]);
+    const p2 = Vec2.combine([m * m, a], [2 * m * l, b], [l * l, cStar]);
+    const r1 = Vec2.combine([l * l, bStar], [2 * m * l, c], [m * m, d]);
+    const r2 = Vec2.combine([l, c], [m, d]);
+
+    const q0 = Vec2.combine([7 / 6, p2], [-1 / 3, p1], [1 / 3, r1], [-1 / 6, r2]);
+    const q3 = Vec2.combine([7 / 6, r1], [-1 / 3, r2], [1 / 3, p2], [-1 / 6, p1]);
+    const q1 = Vec2.combine([2, q0], [-1, p2]);
+    const q2 = Vec2.combine([2, q3], [-1, r1]);
 
     return [
-        new BezierCurve(p0, p1, p2, q0),
+        new BezierCurve(a, p1, p2, q0),
         new BezierCurve(q0, q1, q2, q3),
-        new BezierCurve(q3, r1, r2, r3)
+        new BezierCurve(q3, r1, r2, d)
     ];
 }
 
 // ---------------------------------------------------------------------------
-// G2 split in 2 pieces at lambda = 1/2.
+// G2 split in 2 pieces at 1/2.
 // P = (p0, p1, p2, k), R = (k, r1, r2, r3); p0, p1, r2, r3 come from the
 // De Casteljau split and stay fixed (endpoints + tangents preserved).
 //   p2 = Ka + p1 + alpha * u,   u = p1 - p0,   Ka = 3/2 kappaA |u| J u
 //   r1 = Kd + r2 + beta  * v,   v = r3 - r2,   Kd = 3/2 kappaD |v| J v
 //   k  = (p2 + r1) / 2          (gamma = 1)
-// G2 at k  <=>  (p2 - r1) x w = 0, w = r2 - p1  <=>  a_r beta - a_p alpha = c0
-// with a_r = v x w, a_p = u x w, c0 = (Ka - Kd) x w.
-// Solutions: (alpha, beta) = (alpha0, beta0) + s (a_r, a_p); s* minimises the
+// with J the rotation by +90 degrees.
+// G2 at k  <=>  (p2 - r1) x w = 0, w = r2 - p1  <=>  aR beta - aP alpha = c0
+// with aR = v x w, aP = u x w, c0 = (Ka - Kd) x w.
+// Solutions: (alpha, beta) = (alpha0, beta0) + s (aR, aP); s minimises the
 // distance of p2, k, r1 to the De Casteljau points.
-// kappa null = keep the original curvature at that end.
 // Returns null in the degenerate case (a, b, c, d aligned).
 // ---------------------------------------------------------------------------
-type V2 = { x: number, y: number };
-const sub = (p: V2, q: V2): V2 => ({ x: p.x - q.x, y: p.y - q.y });
-const add = (p: V2, q: V2): V2 => ({ x: p.x + q.x, y: p.y + q.y });
-const mul = (p: V2, f: number): V2 => ({ x: p.x * f, y: p.y * f });
-const cross = (p: V2, q: V2): number => p.x * q.y - p.y * q.x;
-const dot = (p: V2, q: V2): number => p.x * q.x + p.y * q.y;
-const J = (p: V2): V2 => ({ x: -p.y, y: p.x });   // +90° rotation, so u x Ju = |u|^2
-const toPoint = (p: V2): Point => new Point(p.x, p.y);
-
-export function splitInTwoWithCurvatures(curve: BezierCurve, kappaStart: number | null, kappaEnd: number | null): BezierCurve[] | null {
+function splitInTwo(curve: BezierCurve): BezierCurve[] | null {
     const { a, b, c, d } = curve;
-    const kappaA = kappaStart ?? curve.curvature(0);
-    const kappaD = kappaEnd ?? curve.curvature(1);
 
     // De Casteljau at 1/2
-    const p0 = a;
-    const p1 = linearCombination([1 / 2, a], [1 / 2, b]);
-    const p2Split = linearCombination([1 / 4, a], [1 / 2, b], [1 / 4, c]);
-    const kSplit = linearCombination([1 / 8, a], [3 / 8, b], [3 / 8, c], [1 / 8, d]);
-    const r1Split = linearCombination([1 / 4, b], [1 / 2, c], [1 / 4, d]);
-    const r2 = linearCombination([1 / 2, c], [1 / 2, d]);
-    const r3 = d;
+    const p1 = Vec2.midpoint(a, b);
+    const r2 = Vec2.midpoint(c, d);
+    const p2Split = Vec2.combine([1 / 4, a], [1 / 2, b], [1 / 4, c]);
+    const r1Split = Vec2.combine([1 / 4, b], [1 / 2, c], [1 / 4, d]);
+    const kSplit = Vec2.midpoint(p2Split, r1Split);
 
-    const u = sub(p1, p0);
-    const v = sub(r3, r2);
-    const w = sub(r2, p1);
-    const Ka = mul(J(u), 1.5 * kappaA * Math.hypot(u.x, u.y));
-    const Kd = mul(J(v), 1.5 * kappaD * Math.hypot(v.x, v.y));
+    const u = p1.sub(a);
+    const v = d.sub(r2);
+    const w = r2.sub(p1);
+    const Ka = curvatureShift(u, curve.targetCurvature(0));
+    const Kd = curvatureShift(v, curve.targetCurvature(1));
 
-    const aR = cross(v, w);
-    const aP = cross(u, w);
-    const c0 = cross(sub(Ka, Kd), w);
+    const aR = v.cross(w);
+    const aP = u.cross(w);
+    const c0 = Ka.sub(Kd).cross(w);
 
     const norm2 = aP * aP + aR * aR;
-    const scale = dot(u, u) * dot(v, v) * dot(w, w);
-    if (norm2 <= 1e-18 * scale || scale === 0) return null;   // all control points aligned
+    const scale = u.dot(u) * v.dot(v) * w.dot(w);
+    if (norm2 <= 1e-18 * scale || scale === 0) return null;
 
-    const alpha0 = -aP * c0 / norm2;
-    const beta0 = aR * c0 / norm2;
+    // Particular solution (s = 0) and its derivative with respect to s
+    const p2Start = Ka.add(p1).add(u.scale(-aP * c0 / norm2));
+    const r1Start = Kd.add(r2).add(v.scale(aR * c0 / norm2));
+    const kStart = Vec2.midpoint(p2Start, r1Start);
+    const dP = u.scale(aR);
+    const dR = v.scale(aP);
+    const dK = Vec2.midpoint(dP, dR);
 
-    const p2_0 = add(add(Ka, p1), mul(u, alpha0));
-    const r1_0 = add(add(Kd, r2), mul(v, beta0));
-    const k_0 = mul(add(p2_0, r1_0), 1 / 2);
-    const dP = mul(u, aR);
-    const dR = mul(v, aP);
-    const dK = mul(add(dP, dR), 1 / 2);
+    // Least squares
+    const s = -(p2Start.sub(p2Split).dot(dP) + r1Start.sub(r1Split).dot(dR) + kStart.sub(kSplit).dot(dK))
+        / (dP.dot(dP) + dR.dot(dR) + dK.dot(dK));
 
-    const den = dot(dP, dP) + dot(dR, dR) + dot(dK, dK);
-    const sStar = -(dot(sub(p2_0, p2Split), dP) + dot(sub(r1_0, r1Split), dR) + dot(sub(k_0, kSplit), dK)) / den;
-
-    const p2 = add(p2_0, mul(dP, sStar));
-    const r1 = add(r1_0, mul(dR, sStar));
-    const k = toPoint(mul(add(p2, r1), 1 / 2));
+    const p2 = p2Start.add(dP.scale(s));
+    const r1 = r1Start.add(dR.scale(s));
+    const k = Vec2.midpoint(p2, r1);
 
     return [
-        new BezierCurve(p0, p1, toPoint(p2), k),
-        new BezierCurve(k, toPoint(r1), r2, r3)
+        new BezierCurve(a, p1, p2, k),
+        new BezierCurve(k, r1, r2, d)
     ];
 }
 
-export function displayCurves(curve: BezierCurve, method: CurvatureMethod): BezierCurve[] {
-    if (method === CurvatureMethod.C2_3SPLIT) {
-        if (curve.curvatureEnd === null && curve.curvatureStart === null) {
-            return [curve];
-        }
-        return splitWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
-    }
-    else if (method === CurvatureMethod.G2_2SPLIT) {
-        const split = splitInTwoWithCurvatures(curve, curve.curvatureStart, curve.curvatureEnd);
-        if (split === null) {
-            return [curve];
-        }
-        return split;
-    }
-    return [curve];
+// Shift, across the tangent, of the second control point after an end point that
+// changes the curvature there by the given amount. The tangent is the end segment.
+function curvatureShift(tangent: Vec2, curvature: number): Vec2 {
+    return tangent.perp().scale(1.5 * curvature * tangent.norm());
 }

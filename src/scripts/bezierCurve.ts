@@ -1,113 +1,59 @@
-import { Point } from "./point.js";
-import { Vector } from "./vector.js";
-import { pointRadius } from "./render.js";
+import { Vec2 } from "./vec2.js";
 
+// Cubic Bezier curve with control points a, b, c, d.
 export class BezierCurve {
-    a: Point;
-    b: Point;
-    c: Point;
-    d: Point;
+    // Curvature imposed by the user at a (t = 0) and d (t = 1); null keeps the natural one.
+    curvatureStart: number | null = null;
+    curvatureEnd: number | null = null;
 
-    v0: Vector;
-    v1: Vector;
-    v2: Vector;
+    constructor(public a: Vec2, public b: Vec2, public c: Vec2, public d: Vec2) { }
 
-    a0: Vector;
-    a1: Vector;
-
-    curvatureEnd: number | null = null;     // target curvature at t=1 (d)
-    curvatureStart: number | null = null;   // target curvature at t=0 (a)
-
-    constructor(a: Point, b: Point, c: Point, d: Point) {
-        this.a = a;
-        this.b = b;
-        this.c = c;
-        this.d = d;
-
-        this.v0 = new Vector(this.b, this.a);
-        this.v1 = new Vector(this.c, this.b);
-        this.v2 = new Vector(this.d, this.c);
-
-        this.a0 = new Vector(this.c.x - 2 * this.b.x + this.a.x, this.c.y - 2 * this.b.y + this.a.y);
-        this.a1 = new Vector(this.d.x - 2 * this.c.x + this.b.x, this.d.y - 2 * this.c.y + this.b.y);
+    evaluate(t: number): Vec2 {
+        const s = 1 - t;
+        return Vec2.combine([s * s * s, this.a], [3 * s * s * t, this.b], [3 * s * t * t, this.c], [t * t * t, this.d]);
     }
 
-    buildDerivatives() {
-        this.v0 = new Vector(this.b, this.a);
-        this.v1 = new Vector(this.c, this.b);
-        this.v2 = new Vector(this.d, this.c);
-
-        this.a0 = new Vector(this.c.x - 2 * this.b.x + this.a.x, this.c.y - 2 * this.b.y + this.a.y);
-        this.a1 = new Vector(this.d.x - 2 * this.c.x + this.b.x, this.d.y - 2 * this.c.y + this.b.y);
+    firstDerivative(t: number): Vec2 {
+        const s = 1 - t;
+        return Vec2.combine(
+            [3 * s * s, this.b.sub(this.a)],
+            [6 * s * t, this.c.sub(this.b)],
+            [3 * t * t, this.d.sub(this.c)]
+        );
     }
 
-    evaluate(t: number): Point {
-        if (t < 0 || t > 1)
-            console.log(`ERROR. t=${t} for evaluating`);
-
-        const w0 = Point.multiply(this.a, (1 - t) * (1 - t) * (1 - t));
-        const w1 = Point.multiply(this.b, 3 * (1 - t) * (1 - t) * t);
-        const w2 = Point.multiply(this.c, 3 * (1 - t) * t * t);
-        const w3 = Point.multiply(this.d, t * t * t);
-
-        return Point.add4(w0, w1, w2, w3);
+    secondDerivative(t: number): Vec2 {
+        return Vec2.combine(
+            [6 * (1 - t), Vec2.combine([1, this.c], [-2, this.b], [1, this.a])],
+            [6 * t, Vec2.combine([1, this.d], [-2, this.c], [1, this.b])]
+        );
     }
 
-    firstDerivative(t: number): Vector {
-        const w0 = Vector.scale(this.v0, 3 * (1 - t) * (1 - t));
-        const w1 = Vector.scale(this.v1, 6 * (1 - t) * t);
-        const w2 = Vector.scale(this.v2, 3 * t * t);
-        return Vector.add3(w0, w1, w2);
-    }
-
-    tangent(t: number): Vector {
-        if (t < 0 || t > 1)
-            console.log(`ERROR. t=${t} for normal`);
-
-        const tang = this.firstDerivative(t);
-
-        if (tang.norm() === 0) {
+    tangent(t: number): Vec2 {
+        const derivative = this.firstDerivative(t);
+        if (derivative.norm() === 0) {
+            // a handle lies on its end point: use the direction just next to it
             if (t === 0) return this.tangent(0.0001);
             if (t === 1) return this.tangent(0.9999);
         }
-
-        return tang.normalize();
+        return derivative.normalize();
     }
 
-    normal(t: number): Vector {
-        const tangent = this.tangent(t);
-        return new Vector(-tangent.y, tangent.x);
+    // Left normal
+    normal(t: number): Vec2 {
+        return this.tangent(t).perp();
     }
 
-    secondDerivative(t: number): Vector {
-        const first = Vector.scale(this.a0, 6 * (1 - t));
-        const second = Vector.scale(this.a1, 6 * t);
-
-        return Vector.add(first, second);
-    }
-
-    curvatureRadius(t: number): number {
-        const d1 = this.firstDerivative(t);
-        const d2 = this.secondDerivative(t);
-
-        const numerator = Math.pow(d1.norm(), 3);
-        const denominator = Vector.cross(d1, d2);
-
-        if (denominator === 0) return Infinity;
-
-        return numerator / denominator;
-    }
-
+    // Signed curvature
     curvature(t: number): number {
         const d1 = this.firstDerivative(t);
-        const d2 = this.secondDerivative(t);
+        const speed = d1.norm();
+        return speed === 0 ? 0 : d1.cross(this.secondDerivative(t)) / speed ** 3;
+    }
 
-        const numerator = Vector.cross(d1, d2);
-        const denominator = Math.pow(d1.norm(), 3);
-
-
-        if (denominator === 0) return 0;
-
-        return numerator / denominator;
+    // Curvature wanted at an end point: the imposed one if any, else the natural one.
+    targetCurvature(t: 0 | 1): number {
+        const imposed = t === 0 ? this.curvatureStart : this.curvatureEnd;
+        return imposed ?? this.curvature(t);
     }
 }
