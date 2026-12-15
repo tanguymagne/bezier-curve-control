@@ -1,6 +1,6 @@
 import { state, Mode, Continuity, CurvatureMethod, DisplayOptions, fitView } from "./state.js";
 import { canvas, render, resizeCanvas, exportSvg } from "./render.js";
-import { ensureContinuity } from "./continuity.js";
+import { isJoint, jointContinuity, setContinuity } from "./continuity.js";
 import { getAnchors, selectedAnchor } from "./anchors.js";
 import { removeLast, clearAll, deselectPath, addPaths } from "./editing.js";
 import { importSvg } from "./svgImport.js";
@@ -38,8 +38,8 @@ function byId<T extends HTMLElement>(id: string): T {
 
 const addButton = byId("addMode");
 const editButton = byId("editMode");
-const c1Button = byId("computeC1");
-const g1Button = byId("computeG1");
+const continuityPopup = byId("continuityPopup");
+const continuityButtons = [...continuityPopup.querySelectorAll<HTMLElement>("[data-continuity]")];
 const osculatingCheckbox = byId<HTMLInputElement>("checkOsculating");
 const gridCheckbox = byId<HTMLInputElement>("checkGrid");
 const curvatureLabel = byId("curvatureCurve");
@@ -60,8 +60,6 @@ export function refresh(): void {
     canvas.classList.toggle("over-curve", state.mode === Mode.EDIT && state.hoveredPath !== -1);
     addButton.classList.toggle("btn-selected", state.mode === Mode.ADD);
     editButton.classList.toggle("btn-selected", state.mode === Mode.EDIT);
-    c1Button.classList.toggle("btn-selected", state.continuity === Continuity.C1);
-    g1Button.classList.toggle("btn-selected", state.continuity === Continuity.G1);
     osculatingCheckbox.checked = state.showOsculatingCircles;
     gridCheckbox.checked = state.showGrid;
 
@@ -77,17 +75,43 @@ export function refresh(): void {
     curvatureValue.textContent = anchor ? getAnchors(state.paths[anchor.path])[anchor.index].curvature.toFixed(4) : "–";
 
     render();
+    updateContinuityPopup();
+}
+
+// The selected main point, if it is a joint between two curves (in Edit mode)
+function selectedJoint(): { path: number, index: number } | null {
+    const ref = state.selectedPoint;
+    const path = ref && state.paths[ref.path];
+    return state.mode === Mode.EDIT && path && isJoint(path, ref.index) ? ref : null;
+}
+
+// Shows the continuity of the selected joint in a popup next to it, above and to
+// the right unless that leaves the canvas.
+function updateContinuityPopup(): void {
+    const joint = selectedJoint();
+    const point = joint && state.paths[joint.path].points()[joint.index].scale(state.zoom).add(state.pan);
+    const rect = canvas.getBoundingClientRect();
+    const isVisible = point && point.x >= 0 && point.x <= rect.width && point.y >= 0 && point.y <= rect.height;
+    continuityPopup.hidden = !isVisible;
+    if (!joint || !isVisible) return;
+
+    const continuity = jointContinuity(state.paths[joint.path], joint.index);
+    for (const button of continuityButtons) {
+        button.classList.toggle("btn-selected", button.dataset.continuity === continuity);
+    }
+
+    const offset = 14;
+    const { offsetWidth: width, offsetHeight: height } = continuityPopup;
+    let left = rect.left + point.x + offset;
+    let top = rect.top + point.y - offset - height;
+    if (left + width > rect.right) left = rect.left + point.x - offset - width;
+    if (top < rect.top) top = rect.top + point.y + offset;
+    continuityPopup.style.left = `${left}px`;
+    continuityPopup.style.top = `${top}px`;
 }
 
 export function setMode(mode: Mode): void {
     state.mode = mode;
-    refresh();
-}
-
-// Switches the continuity on, or off if it is already active.
-function toggleContinuity(continuity: Continuity): void {
-    state.continuity = state.continuity === continuity ? Continuity.NONE : continuity;
-    ensureContinuity();
     refresh();
 }
 
@@ -107,8 +131,14 @@ function setupSlider(id: string, valueId: string, key: "curvatureScale" | "stepS
 export function setupUI(): void {
     addButton.addEventListener("click", () => setMode(Mode.ADD));
     editButton.addEventListener("click", () => setMode(Mode.EDIT));
-    c1Button.addEventListener("click", () => toggleContinuity(Continuity.C1));
-    g1Button.addEventListener("click", () => toggleContinuity(Continuity.G1));
+    for (const button of continuityButtons) {
+        button.addEventListener("click", () => {
+            const joint = selectedJoint();
+            if (!joint) return;
+            setContinuity(state.paths[joint.path], joint.index, button.dataset.continuity as Continuity);
+            refresh();
+        });
+    }
 
     for (const { options, checkboxes } of curveRows) {
         for (const { input, option } of checkboxes) {
@@ -153,7 +183,7 @@ export function setupUI(): void {
 
     window.addEventListener("resize", () => {
         resizeCanvas();
-        render();
+        refresh();
     });
     resizeCanvas();
     refresh();

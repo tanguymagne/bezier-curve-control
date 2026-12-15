@@ -131,6 +131,23 @@ h2 {
     border-bottom-right-radius: 0;
 }
 
+/* Continuity of the selected joint, next to it on the canvas */
+.continuity-popup {
+    position: fixed;
+    z-index: 1;
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgb(35 40 42 / 0.15);
+}
+
+.continuity-popup[hidden] {
+    display: none;
+}
+
+.continuity-popup .btn {
+    padding: 4px 10px;
+    white-space: nowrap;
+}
+
 .action-row {
     display: flex;
     gap: 8px;

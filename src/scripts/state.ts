@@ -6,10 +6,11 @@ export enum Mode {
     EDIT = "edit"
 }
 
+// Of a joint between two Bezier curves. The values are also used in index.html (data-continuity).
 export enum Continuity {
-    NONE = "none",
-    G1 = "G1",
-    C1 = "C1"
+    FREE = "free",
+    G1 = "g1",  // aligned tangents
+    C1 = "c1"   // aligned tangents of equal length
 }
 
 // The values are also used in index.html (data-method) and style.css (--curve-*).
@@ -42,7 +43,6 @@ function displayOptions(show: boolean): DisplayOptions {
 
 export const state = {
     mode: Mode.ADD as Mode,
-    continuity: Continuity.NONE as Continuity,
 
     paths: [] as Path[],
     // The only path showing its points and handles, extended by new points.

@@ -77,7 +77,6 @@
   }
   var state = {
     mode: "add" /* ADD */,
-    continuity: "none" /* NONE */,
     paths: [],
     // The only path showing its points and handles, extended by new points.
     // -1 for none: the next point starts a new path.
@@ -148,6 +147,8 @@
     // Curvature imposed by the user at a (t = 0) and d (t = 1); null keeps the natural one.
     curvatureStart = null;
     curvatureEnd = null;
+    // Continuity at a, with the previous curve of the path (the last one if the path is closed)
+    continuity = "free" /* FREE */;
     evaluate(t) {
       const s = 1 - t;
       return Vec2.combine([s * s * s, this.a], [3 * s * s * t, this.b], [3 * s * t * t, this.c], [t * t * t, this.d]);
@@ -710,44 +711,47 @@
   }
 
   // src/scripts/continuity.ts
-  function ensureContinuity(paths = state.paths) {
-    if (state.continuity === "none" /* NONE */) return;
-    for (const path of paths) {
-      const { curves } = path;
-      const isClosed = path.isClosed();
-      for (let i = 0; i < curves.length; i++) {
-        const isLast = i === curves.length - 1;
-        if (isLast && !isClosed) continue;
-        const joint = curves[i].d;
-        const before = curves[i].c;
-        const after = curves[isLast ? 0 : i + 1].b;
-        const direction = joint.sub(before).normalize().add(after.sub(joint).normalize()).normalize();
-        let lengthBefore = joint.distanceTo(before);
-        let lengthAfter = joint.distanceTo(after);
-        if (state.continuity === "C1" /* C1 */) {
-          lengthBefore = lengthAfter = (lengthBefore + lengthAfter) / 2;
-        }
-        before.moveTo(joint.sub(direction.scale(lengthBefore)));
-        after.moveTo(joint.add(direction.scale(lengthAfter)));
-      }
+  function curvesAround(path, j) {
+    const { curves } = path;
+    const last = path.lastAnchor();
+    if (j % 3 !== 0 || j < 0 || j > last) return null;
+    if (j > 0 && j < last) return [curves[j / 3 - 1], curves[j / 3]];
+    return path.isClosed() ? [curves[curves.length - 1], curves[0]] : null;
+  }
+  function isJoint(path, j) {
+    return curvesAround(path, j) !== null;
+  }
+  function jointContinuity(path, j) {
+    return curvesAround(path, j)?.[1].continuity ?? "free" /* FREE */;
+  }
+  function setContinuity(path, j, continuity) {
+    const around = curvesAround(path, j);
+    if (!around) return;
+    const [{ c: before }, after] = around;
+    after.continuity = continuity;
+    if (continuity === "free" /* FREE */) return;
+    const joint = after.a;
+    const direction = joint.sub(before).normalize().add(after.b.sub(joint).normalize()).normalize();
+    let lengthBefore = joint.distanceTo(before);
+    let lengthAfter = joint.distanceTo(after.b);
+    if (continuity === "c1" /* C1 */) {
+      lengthBefore = lengthAfter = (lengthBefore + lengthAfter) / 2;
     }
+    before.moveTo(joint.sub(direction.scale(lengthBefore)));
+    after.b.moveTo(joint.add(direction.scale(lengthAfter)));
   }
   function alignOppositeHandle(path, k) {
-    if (state.continuity === "none" /* NONE */) return;
     const last = path.lastAnchor();
     if (k > last) return;
     const jointIndex = k % 3 === 1 ? k - 1 : k + 1;
-    let oppositeIndex = 2 * jointIndex - k;
-    if (path.isClosed()) {
-      oppositeIndex = (oppositeIndex + last) % last;
-    } else if (oppositeIndex < 0 || oppositeIndex > last) {
-      return;
-    }
+    const continuity = jointContinuity(path, jointIndex);
+    if (continuity === "free" /* FREE */) return;
+    const oppositeIndex = (2 * jointIndex - k + last) % last;
     const points = path.points();
     const joint = points[jointIndex];
     const opposite = points[oppositeIndex];
     const direction = joint.sub(points[k]);
-    if (state.continuity === "C1" /* C1 */) {
+    if (continuity === "c1" /* C1 */) {
       opposite.moveTo(joint.add(direction));
     } else if (direction.norm() > 1e-6) {
       const length = joint.distanceTo(opposite);
@@ -794,7 +798,6 @@
       const [a, b, c, d] = points;
       path.curves.push(new BezierCurve(a, b, c, d));
       path.pendingPoints = [];
-      ensureContinuity([path]);
     }
     return ref;
   }
@@ -844,7 +847,9 @@
     if (path.pendingPoints.length > 0) {
       path.pendingPoints.pop();
     } else {
+      const wasClosed = path.isClosed();
       path.curves.pop();
+      if (wasClosed) path.curves[0].continuity = "free" /* FREE */;
     }
     if (path.isEmpty()) {
       state.paths.splice(i, 1);
@@ -1103,8 +1108,8 @@
   }
   var addButton = byId("addMode");
   var editButton = byId("editMode");
-  var c1Button = byId("computeC1");
-  var g1Button = byId("computeG1");
+  var continuityPopup = byId("continuityPopup");
+  var continuityButtons = [...continuityPopup.querySelectorAll("[data-continuity]")];
   var osculatingCheckbox = byId("checkOsculating");
   var gridCheckbox = byId("checkGrid");
   var curvatureLabel = byId("curvatureCurve");
@@ -1121,8 +1126,6 @@
     canvas.classList.toggle("over-curve", state.mode === "edit" /* EDIT */ && state.hoveredPath !== -1);
     addButton.classList.toggle("btn-selected", state.mode === "add" /* ADD */);
     editButton.classList.toggle("btn-selected", state.mode === "edit" /* EDIT */);
-    c1Button.classList.toggle("btn-selected", state.continuity === "C1" /* C1 */);
-    g1Button.classList.toggle("btn-selected", state.continuity === "G1" /* G1 */);
     osculatingCheckbox.checked = state.showOsculatingCircles;
     gridCheckbox.checked = state.showGrid;
     for (const { options, checkboxes } of curveRows) {
@@ -1135,14 +1138,35 @@
     curvatureLabel.textContent = anchor ? `Curve ${anchor.path + 1}, point ${anchor.index}` : "Select a main point";
     curvatureValue.textContent = anchor ? getAnchors(state.paths[anchor.path])[anchor.index].curvature.toFixed(4) : "\u2013";
     render();
+    updateContinuityPopup();
+  }
+  function selectedJoint() {
+    const ref = state.selectedPoint;
+    const path = ref && state.paths[ref.path];
+    return state.mode === "edit" /* EDIT */ && path && isJoint(path, ref.index) ? ref : null;
+  }
+  function updateContinuityPopup() {
+    const joint = selectedJoint();
+    const point = joint && state.paths[joint.path].points()[joint.index].scale(state.zoom).add(state.pan);
+    const rect = canvas.getBoundingClientRect();
+    const isVisible = point && point.x >= 0 && point.x <= rect.width && point.y >= 0 && point.y <= rect.height;
+    continuityPopup.hidden = !isVisible;
+    if (!joint || !isVisible) return;
+    const continuity = jointContinuity(state.paths[joint.path], joint.index);
+    for (const button of continuityButtons) {
+      button.classList.toggle("btn-selected", button.dataset.continuity === continuity);
+    }
+    const offset = 14;
+    const { offsetWidth: width, offsetHeight: height } = continuityPopup;
+    let left = rect.left + point.x + offset;
+    let top = rect.top + point.y - offset - height;
+    if (left + width > rect.right) left = rect.left + point.x - offset - width;
+    if (top < rect.top) top = rect.top + point.y + offset;
+    continuityPopup.style.left = `${left}px`;
+    continuityPopup.style.top = `${top}px`;
   }
   function setMode(mode) {
     state.mode = mode;
-    refresh();
-  }
-  function toggleContinuity(continuity) {
-    state.continuity = state.continuity === continuity ? "none" /* NONE */ : continuity;
-    ensureContinuity();
     refresh();
   }
   function setupSlider(id, valueId, key, digits) {
@@ -1159,8 +1183,14 @@
   function setupUI() {
     addButton.addEventListener("click", () => setMode("add" /* ADD */));
     editButton.addEventListener("click", () => setMode("edit" /* EDIT */));
-    c1Button.addEventListener("click", () => toggleContinuity("C1" /* C1 */));
-    g1Button.addEventListener("click", () => toggleContinuity("G1" /* G1 */));
+    for (const button of continuityButtons) {
+      button.addEventListener("click", () => {
+        const joint = selectedJoint();
+        if (!joint) return;
+        setContinuity(state.paths[joint.path], joint.index, button.dataset.continuity);
+        refresh();
+      });
+    }
     for (const { options, checkboxes } of curveRows) {
       for (const { input, option } of checkboxes) {
         input.addEventListener("change", () => {
@@ -1201,7 +1231,7 @@
     });
     window.addEventListener("resize", () => {
       resizeCanvas();
-      render();
+      refresh();
     });
     resizeCanvas();
     refresh();

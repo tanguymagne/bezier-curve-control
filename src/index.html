@@ -10,6 +10,16 @@
 <body>
     <canvas id="mainCanvas" tabindex="0"></canvas>
 
+    <!-- continuity of the selected joint, placed next to it by ui.ts -->
+    <div id="continuityPopup" class="continuity-popup button-row" hidden>
+        <button type="button" class="btn" data-continuity="free"
+            title="The two handles move independently">Free</button>
+        <button type="button" class="btn" data-continuity="g1"
+            title="Align the two handles: the tangent direction is continuous">G1</button>
+        <button type="button" class="btn" data-continuity="c1"
+            title="Align the two handles and give them the same length: the derivative is continuous">C1</button>
+    </div>
+
     <aside id="rightMenu">
         <h1>Curvature control of Bézier curves</h1>
 
@@ -22,16 +32,8 @@
             <div class="action-row">
                 <button type="button" id="newCurveButton" class="btn"
                     title="Finish the current curve: the next point starts a new one">New curve<kbd>N</kbd></button>
-                <button type="button" id="removeLastButton" class="btn"
-                    title="Remove the last point or curve">Remove last<kbd>D</kbd></button>
-            </div>
-        </section>
-
-        <section class="control-group">
-            <h2>Continuity</h2>
-            <div class="button-row">
-                <button type="button" id="computeC1" class="btn">C1</button>
-                <button type="button" id="computeG1" class="btn">G1</button>
+                <button type="button" id="removeLastButton" class="btn" title="Remove the last point or curve">Remove
+                    last<kbd>D</kbd></button>
             </div>
         </section>
 
@@ -171,8 +173,7 @@
         </section>
 
         <section class="action-row">
-            <button type="button" id="importButton" class="btn"
-                title="Add the curves of an SVG file">Import</button>
+            <button type="button" id="importButton" class="btn" title="Add the curves of an SVG file">Import</button>
             <input type="file" id="importInput" accept=".svg,image/svg+xml" hidden>
             <button type="button" id="exportButton" class="btn"
                 title="Save the canvas, as displayed, to an SVG file">Export</button>
@@ -180,7 +181,8 @@
         </section>
 
         <p class="help">
-            Click a curve in Edit mode to select it and show its points, drag a green square to set the curvature.
+            Click a curve in Edit mode to select it and show its points. Click a main point to set its
+            continuity, drag a green square to set the curvature.
             Right-drag to pan, scroll to zoom, R to reset the view.
         </p>
     </aside>

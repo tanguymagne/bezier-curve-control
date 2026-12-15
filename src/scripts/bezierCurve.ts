@@ -1,10 +1,13 @@
 import { Vec2 } from "./vec2.js";
+import { Continuity } from "./state.js";
 
 // Cubic Bezier curve with control points a, b, c, d.
 export class BezierCurve {
     // Curvature imposed by the user at a (t = 0) and d (t = 1); null keeps the natural one.
     curvatureStart: number | null = null;
     curvatureEnd: number | null = null;
+    // Continuity at a, with the previous curve of the path (the last one if the path is closed)
+    continuity = Continuity.FREE;
 
     constructor(public a: Vec2, public b: Vec2, public c: Vec2, public d: Vec2) { }
 

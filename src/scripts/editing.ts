@@ -1,8 +1,8 @@
-import { state, PointRef, clearSelection, resetView } from "./state.js";
+import { state, PointRef, Continuity, clearSelection, resetView } from "./state.js";
 import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { BezierCurve } from "./bezierCurve.js";
-import { ensureContinuity, alignOppositeHandle } from "./continuity.js";
+import { alignOppositeHandle } from "./continuity.js";
 
 // Adds a point to the selected path, or to a new path if there is none or it is closed.
 // The next Bezier curve is created once it has all its points: 4 for the first one,
@@ -22,7 +22,6 @@ export function addPoint(point: Vec2): PointRef {
         const [a, b, c, d] = points;
         path.curves.push(new BezierCurve(a, b, c, d));
         path.pendingPoints = [];
-        ensureContinuity([path]);
     }
     return ref;
 }
@@ -89,7 +88,10 @@ export function removeLast(): void {
     if (path.pendingPoints.length > 0) {
         path.pendingPoints.pop();
     } else {
+        const wasClosed = path.isClosed();
         path.curves.pop();
+        // the joint of the two ends is gone
+        if (wasClosed) path.curves[0].continuity = Continuity.FREE;
     }
 
     if (path.isEmpty()) {
