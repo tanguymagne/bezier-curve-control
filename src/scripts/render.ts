@@ -1,4 +1,4 @@
-import { state, getAllPoints, CurvatureMethod } from "./state.js";
+import { state, CurvatureMethod, pointAt, sameRef } from "./state.js";
 import { Vec2 } from "./vec2.js";
 import { BezierCurve } from "./bezierCurve.js";
 import { displayCurves } from "./splits.js";
@@ -120,13 +120,18 @@ function gridLines(origin: number, step: number, size: number, major: boolean): 
     return lines;
 }
 
+// The Bezier curves of all paths
+function allCurves(): BezierCurve[] {
+    return state.paths.flatMap(path => path.curves);
+}
+
 function renderCurves(method: CurvatureMethod): void {
     if (method === CurvatureMethod.ORIGINAL) {
         setStroke(curveColor(method), 1.5, [6, 4]);
     } else {
         setStroke(curveColor(method), 2.5);
     }
-    for (const { a, b, c, d } of state.curves.flatMap(curve => displayCurves(curve, method))) {
+    for (const { a, b, c, d } of allCurves().flatMap(curve => displayCurves(curve, method))) {
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
@@ -137,7 +142,7 @@ function renderCurves(method: CurvatureMethod): void {
 // Curvature comb of what is actually displayed (the pieces, if the curve is split),
 // with one continuous envelope per curve.
 function renderCombs(method: CurvatureMethod): void {
-    for (const curve of state.curves) {
+    for (const curve of allCurves()) {
         const pieces = displayCurves(curve, method);
         // whole number of steps, so that the joints are always sampled
         const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
@@ -163,7 +168,7 @@ function renderCombs(method: CurvatureMethod): void {
 function renderSplits(method: CurvatureMethod): void {
     const color = curveColor(method, 0.6);
     setStroke(color, 1, [3, 3]);
-    for (const curve of state.curves) {
+    for (const curve of allCurves()) {
         const pieces = displayCurves(curve, method);
         if (pieces.length === 1) continue; // not split
 
@@ -177,22 +182,25 @@ function renderSplits(method: CurvatureMethod): void {
 
 function renderTangents(): void {
     setStroke(theme.tangent, 1);
-    for (const { a, b, c, d } of state.curves) {
-        strokePolyline(a, b);
-        strokePolyline(c, d);
-    }
+    for (const { curves, pendingPoints } of state.paths) {
+        for (const { a, b, c, d } of curves) {
+            strokePolyline(a, b);
+            strokePolyline(c, d);
+        }
 
-    // first handle of the curve being added
-    const last = state.curves.at(-1);
-    const [start, handle] = last ? [last.d, ...state.pendingPoints] : state.pendingPoints;
-    if (handle) strokePolyline(start, handle);
+        // first handle of the Bezier curve being added
+        const last = curves.at(-1);
+        const [start, handle] = last ? [last.d, ...pendingPoints] : pendingPoints;
+        if (handle) strokePolyline(start, handle);
+    }
 }
 
 function renderCurvatureHandles(): void {
-    getAnchors().forEach((anchor, j) => {
+    state.paths.forEach((path, p) => getAnchors(path).forEach((anchor, j) => {
         const { x, y } = handlePosition(anchor);
-        const isSelected = j === state.selectedHandle;
-        const isActive = isSelected || j === state.hoveredHandle;
+        const ref = { path: p, index: j };
+        const isSelected = sameRef(ref, state.selectedHandle);
+        const isActive = isSelected || sameRef(ref, state.hoveredHandle);
 
         setStroke(theme.handle, 1, [4, 4]);
         strokePolyline(anchor.point, new Vec2(x, y));
@@ -205,38 +213,39 @@ function renderCurvatureHandles(): void {
             setStroke(theme.handle, 1.5);
             ctx.strokeRect(x - ring, y - ring, 2 * ring, 2 * ring);
         }
-    });
+    }));
 }
 
 // Main points are solid, the others are hollow.
 function renderPoints(): void {
-    const points = getAllPoints();
-    points.forEach((p, i) => {
-        if (i % 3 === 0) {
-            fillDisc(p, 4, theme.point);
-        } else {
-            fillDisc(p, 4, theme.background);
-            setStroke(theme.tangent, 1.5);
-            strokeCircle(p, px(4));
-        }
-    });
+    for (const path of state.paths) {
+        path.points().forEach((p, i) => {
+            if (i % 3 === 0) {
+                fillDisc(p, 4, theme.point);
+            } else {
+                fillDisc(p, 4, theme.background);
+                setStroke(theme.tangent, 1.5);
+                strokeCircle(p, px(4));
+            }
+        });
+    }
 
-    const selected = points[state.selectedPoint];
+    const selected = pointAt(state.selectedPoint);
     if (selected) {
         fillDisc(selected, 6, theme.point);
         setStroke(theme.point, 1.5);
         strokeCircle(selected, px(10));
     }
-    const hovered = points[state.hoveredPoint];
+    const hovered = pointAt(state.hoveredPoint);
     if (hovered && hovered !== selected) {
         fillDisc(hovered, 6, theme.point);
     }
 }
 
-// Osculating circles at both ends of every curve
+// Osculating circles at both ends of every Bezier curve
 function renderOsculatingCircles(): void {
     setStroke(theme.osculating, 1);
-    for (const curve of state.curves) {
+    for (const curve of allCurves()) {
         renderOsculatingCircle(curve, 0);
         renderOsculatingCircle(curve, 1);
     }

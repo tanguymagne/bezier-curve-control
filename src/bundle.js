@@ -63,21 +63,22 @@
     CurvatureMethod3["C2_3SPLIT"] = "c2-split3";
     return CurvatureMethod3;
   })(CurvatureMethod || {});
+  function sameRef(a, b) {
+    return a !== null && b !== null && a.path === b.path && a.index === b.index;
+  }
   function displayOptions(show) {
     return { show, showComb: false, showSplits: false };
   }
   var state = {
     mode: "add" /* ADD */,
     continuity: "none" /* NONE */,
-    // Consecutive curves share their joint: curves[i].d === curves[i + 1].a
-    curves: [],
-    // Points added since the last complete curve
-    pendingPoints: [],
-    // Indices into getAllPoints() and getAnchors(), -1 for none
-    selectedPoint: -1,
-    hoveredPoint: -1,
-    selectedHandle: -1,
-    hoveredHandle: -1,
+    paths: [],
+    // Path extended by new points; -1 means the next point starts a new path
+    activePath: -1,
+    selectedPoint: null,
+    hoveredPoint: null,
+    selectedHandle: null,
+    hoveredHandle: null,
     display: {
       ["original" /* ORIGINAL */]: displayOptions(true),
       ["c2-split2" /* C2_2SPLIT */]: displayOptions(false),
@@ -92,19 +93,14 @@
     zoom: 1,
     pan: new Vec2(0, 0)
   };
-  function getAllPoints() {
-    const points = state.curves.flatMap(({ a, b, c, d }, i) => i === 0 ? [a, b, c, d] : [b, c, d]);
-    return points.concat(state.pendingPoints);
-  }
-  function isClosed() {
-    const n = state.curves.length;
-    return n >= 2 && state.curves[0].a.distanceTo(state.curves[n - 1].d) < 1e-5;
+  function pointAt(ref) {
+    return ref ? state.paths[ref.path]?.points()[ref.index] : void 0;
   }
   function clearSelection() {
-    state.selectedPoint = -1;
-    state.hoveredPoint = -1;
-    state.selectedHandle = -1;
-    state.hoveredHandle = -1;
+    state.selectedPoint = null;
+    state.hoveredPoint = null;
+    state.selectedHandle = null;
+    state.hoveredHandle = null;
   }
   function resetView() {
     state.zoom = 1;
@@ -240,11 +236,12 @@
   }
 
   // src/scripts/anchors.ts
-  function getAnchors() {
-    const { curves } = state;
+  function getAnchors(path) {
+    const { curves } = path;
     if (curves.length === 0) return [];
+    const isClosed = path.isClosed();
     const anchors = curves.map((curve, j) => {
-      const before = j > 0 ? curves[j - 1] : isClosed() ? curves.at(-1) : void 0;
+      const before = j > 0 ? curves[j - 1] : isClosed ? curves.at(-1) : void 0;
       return before ? anchorAtEnd(before, curve) : {
         point: curve.a,
         normal: curve.normal(0),
@@ -252,7 +249,7 @@
         after: curve
       };
     });
-    if (!isClosed()) {
+    if (!isClosed) {
       anchors.push(anchorAtEnd(curves[curves.length - 1]));
     }
     return anchors;
@@ -274,12 +271,13 @@
     if (anchor.before) anchor.before.curvatureEnd = curvature;
     if (anchor.after) anchor.after.curvatureStart = curvature;
   }
-  function selectedAnchorIndex() {
-    if (state.selectedHandle !== -1) return state.selectedHandle;
-    const k = state.selectedPoint;
-    const last = 3 * state.curves.length;
-    if (last === 0 || k < 0 || k > last || k % 3 !== 0) return -1;
-    return isClosed() && k === last ? 0 : k / 3;
+  function selectedAnchor() {
+    if (state.selectedHandle) return state.selectedHandle;
+    if (!state.selectedPoint) return null;
+    const { path, index } = state.selectedPoint;
+    const last = state.paths[path].lastAnchor();
+    if (last === 0 || index > last || index % 3 !== 0) return null;
+    return { path, index: state.paths[path].isClosed() && index === last ? 0 : index / 3 };
   }
 
   // src/scripts/theme.ts
@@ -390,13 +388,16 @@
     }
     return lines;
   }
+  function allCurves() {
+    return state.paths.flatMap((path) => path.curves);
+  }
   function renderCurves(method) {
     if (method === "original" /* ORIGINAL */) {
       setStroke(curveColor(method), 1.5, [6, 4]);
     } else {
       setStroke(curveColor(method), 2.5);
     }
-    for (const { a, b, c, d } of state.curves.flatMap((curve) => displayCurves(curve, method))) {
+    for (const { a, b, c, d } of allCurves().flatMap((curve) => displayCurves(curve, method))) {
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
@@ -404,7 +405,7 @@
     }
   }
   function renderCombs(method) {
-    for (const curve of state.curves) {
+    for (const curve of allCurves()) {
       const pieces = displayCurves(curve, method);
       const steps = Math.max(1, Math.round(1 / (state.stepSize * pieces.length)));
       const envelope = [];
@@ -425,7 +426,7 @@
   function renderSplits(method) {
     const color = curveColor(method, 0.6);
     setStroke(color, 1, [3, 3]);
-    for (const curve of state.curves) {
+    for (const curve of allCurves()) {
       const pieces = displayCurves(curve, method);
       if (pieces.length === 1) continue;
       for (const { a, b, c, d } of pieces) {
@@ -437,19 +438,22 @@
   }
   function renderTangents() {
     setStroke(theme.tangent, 1);
-    for (const { a, b, c, d } of state.curves) {
-      strokePolyline(a, b);
-      strokePolyline(c, d);
+    for (const { curves, pendingPoints } of state.paths) {
+      for (const { a, b, c, d } of curves) {
+        strokePolyline(a, b);
+        strokePolyline(c, d);
+      }
+      const last = curves.at(-1);
+      const [start, handle] = last ? [last.d, ...pendingPoints] : pendingPoints;
+      if (handle) strokePolyline(start, handle);
     }
-    const last = state.curves.at(-1);
-    const [start, handle] = last ? [last.d, ...state.pendingPoints] : state.pendingPoints;
-    if (handle) strokePolyline(start, handle);
   }
   function renderCurvatureHandles() {
-    getAnchors().forEach((anchor, j) => {
+    state.paths.forEach((path, p) => getAnchors(path).forEach((anchor, j) => {
       const { x, y } = handlePosition(anchor);
-      const isSelected = j === state.selectedHandle;
-      const isActive = isSelected || j === state.hoveredHandle;
+      const ref = { path: p, index: j };
+      const isSelected = sameRef(ref, state.selectedHandle);
+      const isActive = isSelected || sameRef(ref, state.hoveredHandle);
       setStroke(theme.handle, 1, [4, 4]);
       strokePolyline(anchor.point, new Vec2(x, y));
       const size = px(isActive ? 6 : 4);
@@ -460,33 +464,34 @@
         setStroke(theme.handle, 1.5);
         ctx.strokeRect(x - ring, y - ring, 2 * ring, 2 * ring);
       }
-    });
+    }));
   }
   function renderPoints() {
-    const points = getAllPoints();
-    points.forEach((p, i) => {
-      if (i % 3 === 0) {
-        fillDisc(p, 4, theme.point);
-      } else {
-        fillDisc(p, 4, theme.background);
-        setStroke(theme.tangent, 1.5);
-        strokeCircle(p, px(4));
-      }
-    });
-    const selected = points[state.selectedPoint];
+    for (const path of state.paths) {
+      path.points().forEach((p, i) => {
+        if (i % 3 === 0) {
+          fillDisc(p, 4, theme.point);
+        } else {
+          fillDisc(p, 4, theme.background);
+          setStroke(theme.tangent, 1.5);
+          strokeCircle(p, px(4));
+        }
+      });
+    }
+    const selected = pointAt(state.selectedPoint);
     if (selected) {
       fillDisc(selected, 6, theme.point);
       setStroke(theme.point, 1.5);
       strokeCircle(selected, px(10));
     }
-    const hovered = points[state.hoveredPoint];
+    const hovered = pointAt(state.hoveredPoint);
     if (hovered && hovered !== selected) {
       fillDisc(hovered, 6, theme.point);
     }
   }
   function renderOsculatingCircles() {
     setStroke(theme.osculating, 1);
-    for (const curve of state.curves) {
+    for (const curve of allCurves()) {
       renderOsculatingCircle(curve, 0);
       renderOsculatingCircle(curve, 1);
     }
@@ -500,37 +505,40 @@
   }
 
   // src/scripts/continuity.ts
-  function ensureContinuity() {
+  function ensureContinuity(paths = state.paths) {
     if (state.continuity === "none" /* NONE */) return;
-    const { curves } = state;
-    for (let i = 0; i < curves.length; i++) {
-      const isLast = i === curves.length - 1;
-      if (isLast && !isClosed()) continue;
-      const joint = curves[i].d;
-      const before = curves[i].c;
-      const after = curves[isLast ? 0 : i + 1].b;
-      const direction = joint.sub(before).normalize().add(after.sub(joint).normalize()).normalize();
-      let lengthBefore = joint.distanceTo(before);
-      let lengthAfter = joint.distanceTo(after);
-      if (state.continuity === "C1" /* C1 */) {
-        lengthBefore = lengthAfter = (lengthBefore + lengthAfter) / 2;
+    for (const path of paths) {
+      const { curves } = path;
+      const isClosed = path.isClosed();
+      for (let i = 0; i < curves.length; i++) {
+        const isLast = i === curves.length - 1;
+        if (isLast && !isClosed) continue;
+        const joint = curves[i].d;
+        const before = curves[i].c;
+        const after = curves[isLast ? 0 : i + 1].b;
+        const direction = joint.sub(before).normalize().add(after.sub(joint).normalize()).normalize();
+        let lengthBefore = joint.distanceTo(before);
+        let lengthAfter = joint.distanceTo(after);
+        if (state.continuity === "C1" /* C1 */) {
+          lengthBefore = lengthAfter = (lengthBefore + lengthAfter) / 2;
+        }
+        before.moveTo(joint.sub(direction.scale(lengthBefore)));
+        after.moveTo(joint.add(direction.scale(lengthAfter)));
       }
-      before.moveTo(joint.sub(direction.scale(lengthBefore)));
-      after.moveTo(joint.add(direction.scale(lengthAfter)));
     }
   }
-  function alignOppositeHandle(k) {
+  function alignOppositeHandle(path, k) {
     if (state.continuity === "none" /* NONE */) return;
-    const last = 3 * state.curves.length;
+    const last = path.lastAnchor();
     if (k > last) return;
     const jointIndex = k % 3 === 1 ? k - 1 : k + 1;
     let oppositeIndex = 2 * jointIndex - k;
-    if (isClosed()) {
+    if (path.isClosed()) {
       oppositeIndex = (oppositeIndex + last) % last;
     } else if (oppositeIndex < 0 || oppositeIndex > last) {
       return;
     }
-    const points = getAllPoints();
+    const points = path.points();
     const joint = points[jointIndex];
     const opposite = points[oppositeIndex];
     const direction = joint.sub(points[k]);
@@ -542,29 +550,64 @@
     }
   }
 
+  // src/scripts/path.ts
+  var Path = class {
+    curves = [];
+    // Points added since the last complete Bezier curve
+    pendingPoints = [];
+    // All points in drawing order. Index 3i is a main point (anchor), the others are handles.
+    points() {
+      const points = this.curves.flatMap(({ a, b, c, d }, i) => i === 0 ? [a, b, c, d] : [b, c, d]);
+      return points.concat(this.pendingPoints);
+    }
+    // Index of the last main point
+    lastAnchor() {
+      return 3 * this.curves.length;
+    }
+    // Closed means that the last curve ends where the first one starts.
+    isClosed() {
+      const n = this.curves.length;
+      return n >= 2 && this.curves[0].a.distanceTo(this.curves[n - 1].d) < 1e-5;
+    }
+    isEmpty() {
+      return this.curves.length === 0 && this.pendingPoints.length === 0;
+    }
+  };
+
   // src/scripts/editing.ts
   function addPoint(point) {
-    state.pendingPoints.push(point);
-    const previous = state.curves.at(-1);
-    const points = previous ? [previous.d, ...state.pendingPoints] : state.pendingPoints;
+    if (!state.paths[state.activePath] || state.paths[state.activePath].isClosed()) {
+      state.paths.push(new Path());
+      state.activePath = state.paths.length - 1;
+    }
+    const path = state.paths[state.activePath];
+    path.pendingPoints.push(point);
+    const ref = { path: state.activePath, index: path.points().length - 1 };
+    const previous = path.curves.at(-1);
+    const points = previous ? [previous.d, ...path.pendingPoints] : path.pendingPoints;
     if (points.length === 4) {
       const [a, b, c, d] = points;
-      state.curves.push(new BezierCurve(a, b, c, d));
-      state.pendingPoints = [];
-      ensureContinuity();
+      path.curves.push(new BezierCurve(a, b, c, d));
+      path.pendingPoints = [];
+      ensureContinuity([path]);
+      if (path.isClosed()) state.activePath = -1;
     }
+    return ref;
   }
-  function movePoint(k, target) {
-    const points = getAllPoints();
-    const last = 3 * state.curves.length;
+  function startNewPath() {
+    state.activePath = -1;
+  }
+  function movePoint(path, k, target) {
+    const points = path.points();
+    const last = path.lastAnchor();
     const isMainPoint = last > 0 && k <= last && k % 3 === 0;
     if (!isMainPoint) {
       points[k].moveTo(target);
-      alignOppositeHandle(k);
+      alignOppositeHandle(path, k);
       return;
     }
     const shift = target.sub(points[k]);
-    const isSharedEnd = isClosed() && (k === 0 || k === last);
+    const isSharedEnd = path.isClosed() && (k === 0 || k === last);
     for (const anchor of isSharedEnd ? [0, last] : [k]) {
       points[anchor].moveTo(target);
       for (const handle of [anchor - 1, anchor + 1]) {
@@ -575,16 +618,25 @@
     }
   }
   function removeLast() {
-    if (state.pendingPoints.length > 0) {
-      state.pendingPoints.pop();
+    const i = state.paths[state.activePath] ? state.activePath : state.paths.length - 1;
+    const path = state.paths[i];
+    if (!path) return;
+    if (path.pendingPoints.length > 0) {
+      path.pendingPoints.pop();
     } else {
-      state.curves.pop();
+      path.curves.pop();
+    }
+    if (path.isEmpty()) {
+      state.paths.splice(i, 1);
+      state.activePath = -1;
+    } else {
+      state.activePath = i;
     }
     clearSelection();
   }
   function clearAll() {
-    state.pendingPoints = [];
-    state.curves = [];
+    state.paths = [];
+    state.activePath = -1;
     clearSelection();
     resetView();
   }
@@ -620,9 +672,9 @@
         if (option !== "show") input.disabled = !options.show;
       }
     }
-    const j = selectedAnchorIndex();
-    curvatureLabel.textContent = j === -1 ? "Select a main point" : `At point ${j}`;
-    curvatureValue.textContent = j === -1 ? "\u2013" : getAnchors()[j].curvature.toFixed(4);
+    const anchor = selectedAnchor();
+    curvatureLabel.textContent = anchor ? `Curve ${anchor.path + 1}, point ${anchor.index}` : "Select a main point";
+    curvatureValue.textContent = anchor ? getAnchors(state.paths[anchor.path])[anchor.index].curvature.toFixed(4) : "\u2013";
     render();
   }
   function setMode(mode) {
@@ -664,6 +716,10 @@
       state.showOsculatingCircles = osculatingCheckbox.checked;
       refresh();
     });
+    byId("newCurveButton").addEventListener("click", () => {
+      startNewPath();
+      refresh();
+    });
     byId("removeLastButton").addEventListener("click", () => {
       removeLast();
       refresh();
@@ -696,35 +752,36 @@
   function worldPosition(event) {
     return screenPosition(event).sub(state.pan).scale(1 / state.zoom);
   }
-  function findNearest(points, cursor) {
-    let nearest = -1;
+  function findNearest(pointsOfPath, cursor) {
+    let nearest = null;
     let minDistance = hitRadius / state.zoom;
-    points.forEach((point, i) => {
+    state.paths.forEach((path, p) => pointsOfPath(path).forEach((point, i) => {
       const distance = point.distanceTo(cursor);
       if (distance <= minDistance) {
         minDistance = distance;
-        nearest = i;
+        nearest = { path: p, index: i };
       }
-    });
+    }));
     return nearest;
   }
   function updateHover(cursor) {
-    state.hoveredPoint = findNearest(getAllPoints(), cursor);
-    state.hoveredHandle = state.hoveredPoint === -1 ? findNearest(getAnchors().map(handlePosition), cursor) : -1;
+    state.hoveredPoint = findNearest((path) => path.points(), cursor);
+    state.hoveredHandle = state.hoveredPoint ? null : findNearest((path) => getAnchors(path).map(handlePosition), cursor);
   }
   function addPointAt(cursor) {
-    const { x, y } = getAllPoints()[state.hoveredPoint] ?? cursor;
-    addPoint(new Vec2(x, y));
-    state.hoveredPoint = getAllPoints().length - 1;
+    const { x, y } = pointAt(state.hoveredPoint) ?? cursor;
+    state.hoveredPoint = addPoint(new Vec2(x, y));
   }
   function grab(cursor) {
     state.selectedPoint = state.hoveredPoint;
     state.selectedHandle = state.hoveredHandle;
-    if (state.selectedPoint !== -1) {
-      const offset = cursor.sub(getAllPoints()[state.selectedPoint]);
-      setDrag({ kind: "point", index: state.selectedPoint, offset });
-    } else if (state.selectedHandle !== -1) {
-      setDrag({ kind: "handle", index: state.selectedHandle });
+    const selected = pointAt(state.selectedPoint);
+    if (state.selectedPoint && selected) {
+      state.activePath = state.selectedPoint.path;
+      setDrag({ kind: "point", ref: state.selectedPoint, offset: cursor.sub(selected) });
+    } else if (state.selectedHandle) {
+      state.activePath = state.selectedHandle.path;
+      setDrag({ kind: "handle", ref: state.selectedHandle });
     }
   }
   function onMouseDown(event) {
@@ -749,10 +806,10 @@
         break;
       }
       case "point":
-        movePoint(drag.index, cursor.sub(drag.offset));
+        movePoint(state.paths[drag.ref.path], drag.ref.index, cursor.sub(drag.offset));
         break;
       case "handle":
-        dragHandle(getAnchors()[drag.index], cursor);
+        dragHandle(getAnchors(state.paths[drag.ref.path])[drag.ref.index], cursor);
         break;
       default:
         updateHover(cursor);
@@ -782,6 +839,10 @@
       case "KeyE":
       case "KeyM":
         setMode("edit" /* EDIT */);
+        break;
+      case "KeyN":
+        startNewPath();
+        refresh();
         break;
       case "KeyD":
         if (drag) return;

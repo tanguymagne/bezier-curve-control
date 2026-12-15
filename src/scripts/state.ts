@@ -1,5 +1,5 @@
 import { Vec2 } from "./vec2.js";
-import { BezierCurve } from "./bezierCurve.js";
+import { Path } from "./path.js";
 
 export enum Mode {
     ADD = "add",
@@ -20,6 +20,16 @@ export enum CurvatureMethod {
     C2_3SPLIT = "c2-split3"
 }
 
+// A point or a curvature handle: index into paths[path].points() or getAnchors(paths[path])
+export interface PointRef {
+    path: number;
+    index: number;
+}
+
+export function sameRef(a: PointRef | null, b: PointRef | null): boolean {
+    return a !== null && b !== null && a.path === b.path && a.index === b.index;
+}
+
 export interface DisplayOptions {
     show: boolean;
     showComb: boolean;
@@ -34,16 +44,14 @@ export const state = {
     mode: Mode.ADD as Mode,
     continuity: Continuity.NONE as Continuity,
 
-    // Consecutive curves share their joint: curves[i].d === curves[i + 1].a
-    curves: [] as BezierCurve[],
-    // Points added since the last complete curve
-    pendingPoints: [] as Vec2[],
+    paths: [] as Path[],
+    // Path extended by new points; -1 means the next point starts a new path
+    activePath: -1,
 
-    // Indices into getAllPoints() and getAnchors(), -1 for none
-    selectedPoint: -1,
-    hoveredPoint: -1,
-    selectedHandle: -1,
-    hoveredHandle: -1,
+    selectedPoint: null as PointRef | null,
+    hoveredPoint: null as PointRef | null,
+    selectedHandle: null as PointRef | null,
+    hoveredHandle: null as PointRef | null,
 
     display: {
         [CurvatureMethod.ORIGINAL]: displayOptions(true),
@@ -59,23 +67,15 @@ export const state = {
     pan: new Vec2(0, 0),
 };
 
-// All points in drawing order. Index 3i is a main point (anchor), the others are handles.
-export function getAllPoints(): Vec2[] {
-    const points = state.curves.flatMap(({ a, b, c, d }, i) => i === 0 ? [a, b, c, d] : [b, c, d]);
-    return points.concat(state.pendingPoints);
-}
-
-// Closed means that the last curve ends where the first one starts.
-export function isClosed(): boolean {
-    const n = state.curves.length;
-    return n >= 2 && state.curves[0].a.distanceTo(state.curves[n - 1].d) < 1e-5;
+export function pointAt(ref: PointRef | null): Vec2 | undefined {
+    return ref ? state.paths[ref.path]?.points()[ref.index] : undefined;
 }
 
 export function clearSelection(): void {
-    state.selectedPoint = -1;
-    state.hoveredPoint = -1;
-    state.selectedHandle = -1;
-    state.hoveredHandle = -1;
+    state.selectedPoint = null;
+    state.hoveredPoint = null;
+    state.selectedHandle = null;
+    state.hoveredHandle = null;
 }
 
 export function resetView(): void {

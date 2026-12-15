@@ -1,8 +1,8 @@
 import { state, Mode, Continuity, CurvatureMethod, DisplayOptions } from "./state.js";
 import { canvas, render, resizeCanvas } from "./render.js";
 import { ensureContinuity } from "./continuity.js";
-import { getAnchors, selectedAnchorIndex } from "./anchors.js";
-import { removeLast, clearAll } from "./editing.js";
+import { getAnchors, selectedAnchor } from "./anchors.js";
+import { removeLast, clearAll, startNewPath } from "./editing.js";
 
 function byId<T extends HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -41,9 +41,9 @@ export function refresh(): void {
         }
     }
 
-    const j = selectedAnchorIndex();
-    curvatureLabel.textContent = j === -1 ? "Select a main point" : `At point ${j}`;
-    curvatureValue.textContent = j === -1 ? "–" : getAnchors()[j].curvature.toFixed(4);
+    const anchor = selectedAnchor();
+    curvatureLabel.textContent = anchor ? `Curve ${anchor.path + 1}, point ${anchor.index}` : "Select a main point";
+    curvatureValue.textContent = anchor ? getAnchors(state.paths[anchor.path])[anchor.index].curvature.toFixed(4) : "–";
 
     render();
 }
@@ -95,6 +95,10 @@ export function setupUI(): void {
         refresh();
     });
 
+    byId("newCurveButton").addEventListener("click", () => {
+        startNewPath();
+        refresh();
+    });
     byId("removeLastButton").addEventListener("click", () => {
         removeLast();
         refresh();

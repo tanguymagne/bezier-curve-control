@@ -1,10 +1,11 @@
 // Mouse and keyboard interactions with the canvas.
 
-import { state, Mode, getAllPoints, resetView } from "./state.js";
+import { state, Mode, PointRef, pointAt, resetView } from "./state.js";
 import { Vec2 } from "./vec2.js";
+import { Path } from "./path.js";
 import { canvas } from "./render.js";
 import { refresh, setMode } from "./ui.js";
-import { addPoint, movePoint, removeLast } from "./editing.js";
+import { addPoint, movePoint, removeLast, startNewPath } from "./editing.js";
 import { getAnchors, handlePosition, dragHandle } from "./anchors.js";
 
 const hitRadius = 8; // in pixels
@@ -13,8 +14,8 @@ const maxZoom = 30;
 
 type Drag =
     | { kind: "pan", from: Vec2 }                       // last cursor position, on screen
-    | { kind: "point", index: number, offset: Vec2 }    // from the point to the cursor
-    | { kind: "handle", index: number };
+    | { kind: "point", ref: PointRef, offset: Vec2 }    // from the point to the cursor
+    | { kind: "handle", ref: PointRef };
 
 let drag: Drag | null = null;
 
@@ -32,43 +33,45 @@ function worldPosition(event: MouseEvent): Vec2 {
     return screenPosition(event).sub(state.pan).scale(1 / state.zoom);
 }
 
-// Index of the point closest to the cursor, or -1 if none is within reach.
-function findNearest(points: Vec2[], cursor: Vec2): number {
-    let nearest = -1;
+// The point closest to the cursor among the points given for each path, or null if none is within reach.
+function findNearest(pointsOfPath: (path: Path) => Vec2[], cursor: Vec2): PointRef | null {
+    let nearest: PointRef | null = null;
     let minDistance = hitRadius / state.zoom;
-    points.forEach((point, i) => {
+    state.paths.forEach((path, p) => pointsOfPath(path).forEach((point, i) => {
         const distance = point.distanceTo(cursor);
         if (distance <= minDistance) {
             minDistance = distance;
-            nearest = i;
+            nearest = { path: p, index: i };
         }
-    });
+    }));
     return nearest;
 }
 
 // Points have priority over curvature handles.
 function updateHover(cursor: Vec2): void {
-    state.hoveredPoint = findNearest(getAllPoints(), cursor);
-    state.hoveredHandle = state.hoveredPoint === -1 ? findNearest(getAnchors().map(handlePosition), cursor) : -1;
+    state.hoveredPoint = findNearest(path => path.points(), cursor);
+    state.hoveredHandle = state.hoveredPoint ? null : findNearest(path => getAnchors(path).map(handlePosition), cursor);
 }
 
 function addPointAt(cursor: Vec2): void {
     // snap to the hovered point, which is how a curve gets closed
-    const { x, y } = getAllPoints()[state.hoveredPoint] ?? cursor;
-    addPoint(new Vec2(x, y));
-    state.hoveredPoint = getAllPoints().length - 1;
+    const { x, y } = pointAt(state.hoveredPoint) ?? cursor;
+    state.hoveredPoint = addPoint(new Vec2(x, y));
 }
 
 // Selects what is under the cursor, if anything, and starts dragging it.
+// The path it belongs to becomes the one extended in Add mode.
 function grab(cursor: Vec2): void {
     state.selectedPoint = state.hoveredPoint;
     state.selectedHandle = state.hoveredHandle;
 
-    if (state.selectedPoint !== -1) {
-        const offset = cursor.sub(getAllPoints()[state.selectedPoint]);
-        setDrag({ kind: "point", index: state.selectedPoint, offset });
-    } else if (state.selectedHandle !== -1) {
-        setDrag({ kind: "handle", index: state.selectedHandle });
+    const selected = pointAt(state.selectedPoint);
+    if (state.selectedPoint && selected) {
+        state.activePath = state.selectedPoint.path;
+        setDrag({ kind: "point", ref: state.selectedPoint, offset: cursor.sub(selected) });
+    } else if (state.selectedHandle) {
+        state.activePath = state.selectedHandle.path;
+        setDrag({ kind: "handle", ref: state.selectedHandle });
     }
 }
 
@@ -96,10 +99,10 @@ function onMouseMove(event: MouseEvent): void {
             break;
         }
         case "point":
-            movePoint(drag.index, cursor.sub(drag.offset));
+            movePoint(state.paths[drag.ref.path], drag.ref.index, cursor.sub(drag.offset));
             break;
         case "handle":
-            dragHandle(getAnchors()[drag.index], cursor);
+            dragHandle(getAnchors(state.paths[drag.ref.path])[drag.ref.index], cursor);
             break;
         default:
             updateHover(cursor);
@@ -136,6 +139,10 @@ function onKeyDown(event: KeyboardEvent): void {
         case "KeyE":
         case "KeyM":
             setMode(Mode.EDIT);
+            break;
+        case "KeyN":
+            startNewPath();
+            refresh();
             break;
         case "KeyD":
             if (drag) return; // the dragged point could be removed

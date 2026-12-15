@@ -1,4 +1,5 @@
-import { state, isClosed } from "./state.js";
+import { state, PointRef } from "./state.js";
+import { Path } from "./path.js";
 import { Vec2 } from "./vec2.js";
 import { BezierCurve } from "./bezierCurve.js";
 
@@ -13,12 +14,13 @@ export interface Anchor {
 }
 
 // Anchor j is the start of curve j. On a closed curve the first and last anchors are the same.
-export function getAnchors(): Anchor[] {
-    const { curves } = state;
+export function getAnchors(path: Path): Anchor[] {
+    const { curves } = path;
     if (curves.length === 0) return [];
+    const isClosed = path.isClosed();
 
     const anchors: Anchor[] = curves.map((curve, j) => {
-        const before = j > 0 ? curves[j - 1] : (isClosed() ? curves.at(-1) : undefined);
+        const before = j > 0 ? curves[j - 1] : (isClosed ? curves.at(-1) : undefined);
         return before ? anchorAtEnd(before, curve) : {
             point: curve.a,
             normal: curve.normal(0),
@@ -26,7 +28,7 @@ export function getAnchors(): Anchor[] {
             after: curve
         };
     });
-    if (!isClosed()) {
+    if (!isClosed) {
         anchors.push(anchorAtEnd(curves[curves.length - 1]));
     }
     return anchors;
@@ -53,12 +55,13 @@ export function dragHandle(anchor: Anchor, cursor: Vec2): void {
     if (anchor.after) anchor.after.curvatureStart = curvature;
 }
 
-// Index of the anchor whose handle or main point is selected, or -1.
-export function selectedAnchorIndex(): number {
-    if (state.selectedHandle !== -1) return state.selectedHandle;
+// Anchor whose handle or main point is selected, or null.
+export function selectedAnchor(): PointRef | null {
+    if (state.selectedHandle) return state.selectedHandle;
+    if (!state.selectedPoint) return null;
 
-    const k = state.selectedPoint;
-    const last = 3 * state.curves.length;
-    if (last === 0 || k < 0 || k > last || k % 3 !== 0) return -1;
-    return isClosed() && k === last ? 0 : k / 3;
+    const { path, index } = state.selectedPoint;
+    const last = state.paths[path].lastAnchor();
+    if (last === 0 || index > last || index % 3 !== 0) return null;
+    return { path, index: state.paths[path].isClosed() && index === last ? 0 : index / 3 };
 }
