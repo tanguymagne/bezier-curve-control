@@ -5,7 +5,7 @@ import { Vec2 } from "./vec2.js";
 import { Path } from "./path.js";
 import { canvas } from "./render.js";
 import { refresh, setMode } from "./ui.js";
-import { addPoint, movePoint, removeLast, startNewPath } from "./editing.js";
+import { addPoint, movePoint, removeLast, startNewPath, activatePath } from "./editing.js";
 import { getAnchors, handlePosition, dragHandle } from "./anchors.js";
 
 const hitRadius = 8; // in pixels
@@ -62,16 +62,22 @@ function addPointAt(cursor: Vec2): void {
 // Selects what is under the cursor, if anything, and starts dragging it.
 // The path it belongs to becomes the one extended in Add mode.
 function grab(cursor: Vec2): void {
-    state.selectedPoint = state.hoveredPoint;
-    state.selectedHandle = state.hoveredHandle;
+    const isPoint = state.hoveredPoint !== null;
+    const target = state.hoveredPoint ?? state.hoveredHandle;
+    if (!target) {
+        state.selectedPoint = null;
+        state.selectedHandle = null;
+        return;
+    }
 
-    const selected = pointAt(state.selectedPoint);
-    if (state.selectedPoint && selected) {
-        state.activePath = state.selectedPoint.path;
-        setDrag({ kind: "point", ref: state.selectedPoint, offset: cursor.sub(selected) });
-    } else if (state.selectedHandle) {
-        state.activePath = state.selectedHandle.path;
-        setDrag({ kind: "handle", ref: state.selectedHandle });
+    const ref = { path: activatePath(target.path), index: target.index };
+    state.selectedPoint = state.hoveredPoint = isPoint ? ref : null;
+    state.selectedHandle = state.hoveredHandle = isPoint ? null : ref;
+
+    if (isPoint) {
+        setDrag({ kind: "point", ref, offset: cursor.sub(pointAt(ref)!) });
+    } else {
+        setDrag({ kind: "handle", ref });
     }
 }
 
@@ -141,6 +147,7 @@ function onKeyDown(event: KeyboardEvent): void {
             setMode(Mode.EDIT);
             break;
         case "KeyN":
+            if (drag) return; // the dragged point could be discarded
             startNewPath();
             refresh();
             break;

@@ -595,7 +595,23 @@
     return ref;
   }
   function startNewPath() {
+    const i = state.activePath;
+    const path = state.paths[i];
     state.activePath = -1;
+    if (!path || path.pendingPoints.length === 0) return -1;
+    path.pendingPoints = [];
+    clearSelection();
+    if (!path.isEmpty()) return -1;
+    state.paths.splice(i, 1);
+    return i;
+  }
+  function activatePath(i) {
+    if (i !== state.activePath) {
+      const removed = startNewPath();
+      if (removed !== -1 && removed < i) i--;
+    }
+    state.activePath = i;
+    return i;
   }
   function movePoint(path, k, target) {
     const points = path.points();
@@ -773,15 +789,20 @@
     state.hoveredPoint = addPoint(new Vec2(x, y));
   }
   function grab(cursor) {
-    state.selectedPoint = state.hoveredPoint;
-    state.selectedHandle = state.hoveredHandle;
-    const selected = pointAt(state.selectedPoint);
-    if (state.selectedPoint && selected) {
-      state.activePath = state.selectedPoint.path;
-      setDrag({ kind: "point", ref: state.selectedPoint, offset: cursor.sub(selected) });
-    } else if (state.selectedHandle) {
-      state.activePath = state.selectedHandle.path;
-      setDrag({ kind: "handle", ref: state.selectedHandle });
+    const isPoint = state.hoveredPoint !== null;
+    const target = state.hoveredPoint ?? state.hoveredHandle;
+    if (!target) {
+      state.selectedPoint = null;
+      state.selectedHandle = null;
+      return;
+    }
+    const ref = { path: activatePath(target.path), index: target.index };
+    state.selectedPoint = state.hoveredPoint = isPoint ? ref : null;
+    state.selectedHandle = state.hoveredHandle = isPoint ? null : ref;
+    if (isPoint) {
+      setDrag({ kind: "point", ref, offset: cursor.sub(pointAt(ref)) });
+    } else {
+      setDrag({ kind: "handle", ref });
     }
   }
   function onMouseDown(event) {
@@ -841,6 +862,7 @@
         setMode("edit" /* EDIT */);
         break;
       case "KeyN":
+        if (drag) return;
         startNewPath();
         refresh();
         break;

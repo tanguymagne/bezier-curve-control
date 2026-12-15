@@ -28,9 +28,32 @@ export function addPoint(point: Vec2): PointRef {
     return ref;
 }
 
-// The next point starts a new path.
-export function startNewPath(): void {
+// The next point starts a new path. The points of an unfinished Bezier curve of
+// the active path are discarded, and the path too if nothing else is left.
+// Returns the index of the removed path, or -1.
+export function startNewPath(): number {
+    const i = state.activePath;
+    const path = state.paths[i];
     state.activePath = -1;
+    if (!path || path.pendingPoints.length === 0) return -1;
+
+    path.pendingPoints = [];
+    clearSelection();
+    if (!path.isEmpty()) return -1;
+    state.paths.splice(i, 1);
+    return i;
+}
+
+// Makes path i the active one, discarding the unfinished Bezier curve of the previous
+// one (see startNewPath). Returns the index of path i, which shifts if a path before it
+// was removed.
+export function activatePath(i: number): number {
+    if (i !== state.activePath) {
+        const removed = startNewPath();
+        if (removed !== -1 && removed < i) i--;
+    }
+    state.activePath = i;
+    return i;
 }
 
 // Moves point k of the path. A main point carries its handles along, which preserves the tangents.
