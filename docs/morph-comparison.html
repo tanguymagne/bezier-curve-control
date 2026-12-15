@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curve blending: blend2to3 vs GSAP MorphSVG</title>
+<style>
+:root {
+    color-scheme: light;
+    --surface: #ffffff;
+    --panel: #f6f7f6;
+    --border: #d5d9d6;
+    --ink: #23282a;
+    --muted: #636b6a;
+    --faint: #b9c0bd;
+    --grid: #edf1ee;
+    --handle: #8f9895;
+    --series-1: #257de0; /* ours */
+    --series-2: #f47230; /* GSAP linear */
+    --series-3: #00b894; /* GSAP curveMode */
+    --series-4: #f2a600; /* GSAP rotational */
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --surface: #191919;
+        --panel: #222524;
+        --border: #3a3f3d;
+        --ink: #efefef;
+        --muted: #9c9c9c;
+        --faint: #5a605e;
+        --grid: #2b2f2d;
+        --handle: #7d8784;
+        --series-1: #338ced;
+        --series-2: #e76624;
+        --series-3: #00a888;
+        --series-4: #d28e05;
+    }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--panel);
+    padding: 28px clamp(16px, 4vw, 48px) 48px;
+}
+main { max-width: 1280px; margin: 0 auto; }
+h1 { font-size: 24px; font-weight: 650; margin-bottom: 6px; }
+h2 { font-size: 18px; font-weight: 620; margin: 36px 0 10px; }
+p { max-width: 80ch; margin-bottom: 10px; }
+.muted { color: var(--muted); }
+code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+.controls {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 16px; margin: 18px 0;
+}
+.controls label { display: flex; align-items: center; gap: 8px; }
+.controls select, .controls button {
+    font: inherit; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px;
+}
+.controls button { cursor: pointer; min-width: 72px; }
+#lambda { width: 220px; }
+#lambdaValue { font-variant-numeric: tabular-nums; min-width: 4ch; display: inline-block; }
+
+.panels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+@media (max-width: 1100px) { .panels { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .panels { grid-template-columns: 1fr; } }
+figure {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px;
+}
+figure svg { width: 100%; aspect-ratio: 1; display: block; }
+figcaption .name { font-weight: 620; display: flex; align-items: center; gap: 8px; }
+figcaption .swatch { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+figcaption .desc { font-size: 13px; color: var(--muted); }
+figcaption .stat { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.legend-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+.legend-key span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-key svg { width: 26px; height: 12px; }
+
+.chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; position: relative; }
+#chart { width: 100%; display: block; }
+#chart text { font-size: 12px; fill: var(--muted); }
+#chart .label { fill: var(--ink); }
+.tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tooltip .row { display: flex; align-items: center; gap: 8px; }
+.tooltip .swatch { width: 10px; height: 3px; border-radius: 2px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+
+table { border-collapse: collapse; font-size: 14px; margin-top: 8px; background: var(--surface); width: 100%; }
+th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { font-weight: 620; background: var(--panel); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.compare td:first-child { font-weight: 600; white-space: nowrap; }
+footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
+footer li { margin-left: 18px; }
+#error { display: none; color: #a93226; font-weight: 600; margin: 10px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Blending a 3-curve path into a 2-curve path</h1>
+<p>Our <code>blend2to3</code> (in <code>src/scripts/bezierCurve.ts</code>) next to the three blends of GSAP's MorphSVGPlugin 3.15.1, on the same source and target paths.
+The source and target are both G1 at every joint. Any kink in a blended path therefore comes from the blend itself.
+<b>Kink</b> is the angle between the incoming and the outgoing handle at a joint: 0° means G1.
+Moving handles linearly keeps G1 only when, at each paired joint, the two handle lengths have the same ratio in the source and the target.</p>
+<p class="muted">Gray dashed line: source (3 curves). Gray solid line: target (2 curves). Hollow circles on the target: where each method places the joints after splitting the target into 3 curves. Dotted lines: the path each anchor follows as λ goes from 0 to 1.</p>
+<div id="error">GSAP could not be loaded from the CDN (cdn.jsdelivr.net). The three GSAP panels need it.</div>
+
+<div class="controls">
+    <label>Example
+        <select id="preset"></select>
+    </label>
+    <label>λ <input id="lambda" type="range" min="0" max="1" step="0.001" value="0.5"> <span id="lambdaValue">0.50</span></label>
+    <button id="play" type="button">Play</button>
+    <label><input id="showHandles" type="checkbox" checked> Handles</label>
+    <label><input id="showPaths" type="checkbox" checked> Anchor paths</label>
+</div>
+
+<div class="panels" id="panels"></div>
+<div class="legend-key">
+    <span><svg viewBox="0 0 26 12"><line x1="1" y1="6" x2="25" y2="6" stroke="var(--faint)" stroke-width="2" stroke-dasharray="4 3"/></svg>source</span>
+    <span><svg viewBox="0 0 26 12"><line x1="1" y1="6" x2="25" y2="6" stroke="var(--faint)" stroke-width="2"/></svg>target</span>
+    <span><svg viewBox="0 0 26 12"><circle cx="13" cy="6" r="4" fill="none" stroke="var(--muted)" stroke-width="1.5"/></svg>target joints after the split</span>
+    <span><svg viewBox="0 0 26 12"><line x1="1" y1="6" x2="25" y2="6" stroke="var(--muted)" stroke-width="1" stroke-dasharray="1 3"/></svg>anchor path</span>
+</div>
+
+<h2>Largest joint kink along the blend</h2>
+<p class="muted">The largest kink over all joints of the blended path, at each λ. Hover to read values; click to set λ.</p>
+<div class="chart-card">
+    <svg id="chart" viewBox="0 0 760 280" role="img" aria-label="Largest joint kink in degrees as a function of lambda, for the four methods"></svg>
+    <div class="tooltip" id="tooltip"></div>
+    <details>
+        <summary>Table view</summary>
+        <table id="kinkTable"></table>
+    </details>
+</div>
+
+<h2>How the methods differ</h2>
+<p class="muted">The GSAP columns come from reading <code>dist/MorphSVGPlugin.js</code> 3.15.1. The function names given are from that file.</p>
+<table class="compare">
+    <tr><th></th><th>Ours: <code>blend2to3</code></th><th>GSAP <code>type: "linear"</code> (default)</th><th>GSAP <code>curveMode: true</code></th><th>GSAP <code>type: "rotational"</code></th></tr>
+    <tr><td>Matching segment counts</td>
+        <td>Splits one target curve so that joints sit at matching fractions of arc length. The existing target joint pairs with the closer source joint, and the cut goes at the other one, with t clamped to [0.05, 0.95].</td>
+        <td colspan="3">Splits the segment with the longest chord (distance between its two anchors) at t = 0.5 (<code>_subdivideSegmentQty</code>, <code>_addAnchorsToBezier</code>). On a closed 2-curve path both chords are equal, so it always splits the second curve.</td></tr>
+    <tr><td>Correspondence (closed paths)</td>
+        <td>Fixed: the first source anchor goes to the first target anchor.</td>
+        <td colspan="3"><code>shapeIndex: "auto"</code>: shifts the start anchor, and may reverse the path, to minimise the total anchor travel after centring (<code>_getClosestShapeIndex</code>).</td></tr>
+    <tr><td>Anchors</td>
+        <td>Linear.</td><td>Linear.</td><td>Linear.</td>
+        <td>Polar around an origin (bounding box 50% 50% by default) that itself moves linearly. The angle turns the shortest way.</td></tr>
+    <tr><td>Handles</td>
+        <td>Angle and length around the blended anchor. The angle turns the shortest way. A zero-length handle uses the tangent direction.</td>
+        <td>Linear x, y.</td>
+        <td colspan="2">Angle and length around the blended anchor, turning the shortest way (<code>_recordControlPointData</code>, <code>render</code>). A handle of zero length at either end falls back to linear x, y. Rotational mode turns curveMode on.</td></tr>
+    <tr><td>G1 at joints that are G1 in both shapes</td>
+        <td>Kept: both handles start at opposite angles and turn by the same amount.</td>
+        <td>Not kept in general.</td>
+        <td colspan="2">Kept, for the same reason as ours, up to rounding (subdivision rounds to 1e-5 and the output to <code>precision</code> decimals, 5 here).</td></tr>
+    <tr><td>Scope</td>
+        <td>Exactly 3 source curves and 2 target curves.</td>
+        <td colspan="3">Any paths: compound paths, any counts, lines and arcs converted to cubics.</td></tr>
+</table>
+
+<footer>
+    <p>Sources:</p>
+    <ul>
+        <li>GSAP MorphSVGPlugin docs: <a href="https://gsap.com/docs/v3/Plugins/MorphSVGPlugin">gsap.com/docs/v3/Plugins/MorphSVGPlugin</a></li>
+        <li>GSAP source: <a href="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/MorphSVGPlugin.js">gsap@3.15.1/dist/MorphSVGPlugin.js</a> (loaded by this page)</li>
+        <li>Our method: <code>blend2to3</code> in <code>src/scripts/bezierCurve.ts</code>, copied into this page as plain JavaScript.</li>
+    </ul>
+</footer>
+</main>
+
+<svg id="scratch" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/MorphSVGPlugin.min.js"></script>
+<script>
+"use strict";
+const SVGNS = "http://www.w3.org/2000/svg";
+
+// ---------- geometry (port of src/scripts/vec2.ts and bezierCurve.ts) ----------
+
+class Vec2 {
+    constructor(x, y) { this.x = x; this.y = y; }
+    static combine(...terms) {
+        let x = 0, y = 0;
+        for (const [w, p] of terms) { x += w * p.x; y += w * p.y; }
+        return new Vec2(x, y);
+    }
+    add(o) { return new Vec2(this.x + o.x, this.y + o.y); }
+    sub(o) { return new Vec2(this.x - o.x, this.y - o.y); }
+    scale(f) { return new Vec2(this.x * f, this.y * f); }
+    norm() { return Math.hypot(this.x, this.y); }
+    normalize() { const n = this.norm(); return n > 0 ? this.scale(1 / n) : this; }
+    distanceTo(o) { return this.sub(o).norm(); }
+}
+
+class BezierCurve {
+    constructor(a, b, c, d) { this.a = a; this.b = b; this.c = c; this.d = d; }
+    evaluate(t) {
+        const s = 1 - t;
+        return Vec2.combine([s * s * s, this.a], [3 * s * s * t, this.b], [3 * s * t * t, this.c], [t * t * t, this.d]);
+    }
+    firstDerivative(t) {
+        const s = 1 - t;
+        return Vec2.combine([3 * s * s, this.b.sub(this.a)], [6 * s * t, this.c.sub(this.b)], [3 * t * t, this.d.sub(this.c)]);
+    }
+    tangent(t) {
+        const derivative = this.firstDerivative(t);
+        if (derivative.norm() === 0) {
+            if (t === 0) return this.tangent(0.0001);
+            if (t === 1) return this.tangent(0.9999);
+        }
+        return derivative.normalize();
+    }
+}
+
+function lerp(u, v, t) { return Vec2.combine([1 - t, u], [t, v]); }
+
+function splitAt(curve, t) {
+    const ab = lerp(curve.a, curve.b, t), bc = lerp(curve.b, curve.c, t), cd = lerp(curve.c, curve.d, t);
+    const abc = lerp(ab, bc, t), bcd = lerp(bc, cd, t), m = lerp(abc, bcd, t);
+    return [new BezierCurve(curve.a, ab, abc, m), new BezierCurve(m, bcd, cd, curve.d)];
+}
+
+function lengthTable(curve, n = 64) {
+    const table = [0];
+    let previous = curve.a;
+    for (let i = 1; i <= n; i++) {
+        const next = curve.evaluate(i / n);
+        table.push(table[i - 1] + next.distanceTo(previous));
+        previous = next;
+    }
+    return table;
+}
+
+function paramAtLength(table, length) {
+    const n = table.length - 1;
+    for (let i = 1; i <= n; i++) {
+        if (table[i] >= length) {
+            const span = table[i] - table[i - 1];
+            const f = span > 0 ? (length - table[i - 1]) / span : 0;
+            return (i - 1 + f) / n;
+        }
+    }
+    return 1;
+}
+
+function chooseSplit(p, q, r, x, y) {
+    const [lp, lq, lr] = [p, q, r].map(c => lengthTable(c).at(-1));
+    const tx = lengthTable(x), ty = lengthTable(y);
+    const lx = tx.at(-1), ly = ty.at(-1);
+    const totalS = lp + lq + lr, totalT = lx + ly;
+    const fa1 = lp / totalS, fa2 = (lp + lq) / totalS;
+    const fb = lx / totalT;
+    const other = Math.abs(fa1 - fb) <= Math.abs(fa2 - fb) ? fa2 : fa1;
+    const length = other * totalT;
+    const clamp = t => Math.min(0.95, Math.max(0.05, t));
+    return length < lx
+        ? { index: 0, t: clamp(paramAtLength(tx, length)) }
+        : { index: 1, t: clamp(paramAtLength(ty, length - lx)) };
+}
+
+function polar(curve, end) {
+    const tan = curve.tangent(end);
+    const length = end === 0 ? curve.b.distanceTo(curve.a) : curve.c.distanceTo(curve.d);
+    return { angle: Math.atan2(tan.y, tan.x), length };
+}
+
+function blendHandle(source, target, end, anchor, lambda) {
+    const s = polar(source, end), g = polar(target, end);
+    const turn = Math.atan2(Math.sin(g.angle - s.angle), Math.cos(g.angle - s.angle));
+    const angle = s.angle + turn * lambda;
+    const length = s.length + (g.length - s.length) * lambda;
+    const offset = new Vec2(Math.cos(angle), Math.sin(angle)).scale(length);
+    return end === 0 ? anchor.add(offset) : anchor.sub(offset);
+}
+
+function splitTarget(p, q, r, x, y) {
+    const { index, t } = chooseSplit(p, q, r, x, y);
+    return { index, t, curves: index === 0 ? [...splitAt(x, t), y] : [x, ...splitAt(y, t)] };
+}
+
+function blend2to3(p, q, r, x, y, lambda) {
+    const [tp, tq, tr] = splitTarget(p, q, r, x, y).curves;
+    const closed = p.a === r.d && x.a === y.d;
+    const p1 = lerp(p.a, tp.a, lambda);
+    const p4 = lerp(p.d, tp.d, lambda);
+    const p2 = blendHandle(p, tp, 0, p1, lambda);
+    const p3 = blendHandle(p, tp, 1, p4, lambda);
+    const q1 = p4;
+    const q4 = lerp(q.d, tq.d, lambda);
+    const q2 = blendHandle(q, tq, 0, q1, lambda);
+    const q3 = blendHandle(q, tq, 1, q4, lambda);
+    const r1 = q4;
+    const r4 = closed ? p1 : lerp(r.d, tr.d, lambda);
+    const r2 = blendHandle(r, tr, 0, r1, lambda);
+    const r3 = blendHandle(r, tr, 1, r4, lambda);
+    return [new BezierCurve(p1, p2, p3, p4), new BezierCurve(q1, q2, q3, q4), new BezierCurve(r1, r2, r3, r4)];
+}
+
+// ---------- example paths, G1 at every joint by construction ----------
+
+const rad = deg => deg * Math.PI / 180;
+
+// Closed loop through anchors at polar angle phi (degrees, increasing) and radius r around (cx, cy),
+// tangent perpendicular to the radius, handles sized like a circular arc (times stretch).
+function loop(cx, cy, anchors, stretch = 1) {
+    const n = anchors.length;
+    const points = anchors.map(([phi, r]) => new Vec2(cx + r * Math.cos(rad(phi)), cy + r * Math.sin(rad(phi))));
+    const tangents = anchors.map(([phi]) => new Vec2(-Math.sin(rad(phi)), Math.cos(rad(phi))));
+    return anchors.map(([phi, r], i) => {
+        const j = (i + 1) % n;
+        const sweep = rad(((anchors[j][0] - phi) % 360 + 360) % 360);
+        const k = 4 / 3 * Math.tan(sweep / 4) * stretch;
+        return new BezierCurve(points[i], points[i].add(tangents[i].scale(k * r)),
+            points[j].sub(tangents[j].scale(k * anchors[j][1])), points[j]);
+    });
+}
+
+// Open path through [x, y, tangent angle (deg), handle in, handle out]
+function open(anchors) {
+    const points = anchors.map(([x, y]) => new Vec2(x, y));
+    const dirs = anchors.map(([, , theta]) => new Vec2(Math.cos(rad(theta)), Math.sin(rad(theta))));
+    const curves = [];
+    for (let i = 0; i + 1 < anchors.length; i++) {
+        curves.push(new BezierCurve(points[i], points[i].add(dirs[i].scale(anchors[i][4])),
+            points[i + 1].sub(dirs[i + 1].scale(anchors[i + 1][3])), points[i + 1]));
+    }
+    return curves;
+}
+
+const blob = () => loop(200, 205, [[-90, 135], [30, 110], [150, 125]]);
+const PRESETS = [
+    { name: "Blob to egg (closed)", source: blob, target: () => loop(200, 215, [[-80, 130], [100, 80]]) },
+    { name: "Same egg, other start anchor (closed)", source: blob, target: () => loop(200, 215, [[100, 80], [-80, 130]]) },
+    { name: "Uneven segments (closed)", source: () => loop(200, 200, [[-100, 125], [-60, 125], [150, 135]]),
+      target: () => loop(200, 210, [[-30, 100], [120, 135]], 0.9) },
+    { name: "Wave to arch (open)",
+      source: () => open([[30, 250, -70, 0, 70], [140, 160, 15, 30, 75], [260, 270, 0, 75, 35], [370, 170, -60, 60, 0]]),
+      target: () => open([[40, 330, -80, 0, 140], [225, 80, 0, 90, 90], [365, 320, 80, 140, 0]]) },
+];
+
+// ---------- raw paths: [x0, y0, c1x, c1y, c2x, c2y, x1, y1, ...], like GSAP's ----------
+
+function curvesToRaw(curves) {
+    const raw = [curves[0].a.x, curves[0].a.y];
+    for (const c of curves) raw.push(c.b.x, c.b.y, c.c.x, c.c.y, c.d.x, c.d.y);
+    raw.closed = curves[0].a === curves.at(-1).d;
+    return raw;
+}
+
+function rawToD(raw) {
+    const f = v => +v.toFixed(5);
+    let d = `M${f(raw[0])} ${f(raw[1])} C`;
+    for (let i = 2; i < raw.length; i++) d += ` ${f(raw[i])}`;
+    return raw.closed ? d + " Z" : d;
+}
+
+function isClosed(raw) {
+    const n = raw.length;
+    return raw.closed || Math.hypot(raw[0] - raw[n - 2], raw[1] - raw[n - 1]) < 1e-3;
+}
+
+// Anchors where two curves meet, with the kink (degrees) between the two handles.
+function joints(raw) {
+    const n = raw.length, list = [];
+    const joint = (i, prev, next) => {
+        const ax = raw[i], ay = raw[i + 1];
+        const ux = ax - raw[prev], uy = ay - raw[prev + 1];
+        const vx = raw[next] - ax, vy = raw[next + 1] - ay;
+        const nu = Math.hypot(ux, uy), nv = Math.hypot(vx, vy);
+        const kink = nu < 1e-9 || nv < 1e-9 ? null
+            : Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (nu * nv)))) * 180 / Math.PI;
+        list.push({ x: ax, y: ay, kink });
+    };
+    for (let i = 6; i <= n - 8; i += 6) joint(i, i - 2, i + 2);
+    if (isClosed(raw)) joint(0, n - 4, 2);
+    return list;
+}
+
+function maxKink(raw) {
+    return Math.max(0, ...joints(raw).map(j => j.kink ?? 0));
+}
+
+function anchorsOf(raw) {
+    const list = [];
+    for (let i = 0; i < raw.length; i += 6) list.push([raw[i], raw[i + 1]]);
+    return list;
+}
+
+// ---------- methods ----------
+
+const gsapReady = typeof gsap !== "undefined" && typeof MorphSVGPlugin !== "undefined";
+if (gsapReady) gsap.registerPlugin(MorphSVGPlugin);
+else document.getElementById("error").style.display = "block";
+
+const LAMBDA_MAX_GSAP = 1 - 1e-6; // at exactly 1 GSAP writes the original target string (2 curves)
+
+function gsapMethod(sourceRaw, targetRaw, options) {
+    if (!gsapReady) return null;
+    const el = document.createElementNS(SVGNS, "path");
+    el.setAttribute("d", rawToD(sourceRaw));
+    document.getElementById("scratch").appendChild(el);
+    const tween = gsap.to(el, {
+        morphSVG: { shape: rawToD(targetRaw), precision: 5, ...options },
+        duration: 1, ease: "none", paused: true,
+    });
+    return lambda => {
+        tween.progress(Math.min(lambda, LAMBDA_MAX_GSAP));
+        return MorphSVGPlugin.stringToRawPath(el.getAttribute("d"))[0];
+    };
+}
+
+const METHODS = [
+    { id: "ours", name: "Ours: blend2to3", color: "--series-1",
+      desc: "Arc-length split, linear anchors, polar handles." },
+    { id: "linear", name: "GSAP linear", color: "--series-2", options: { type: "linear" },
+      desc: "Default. Every point moves in a straight line." },
+    { id: "curve", name: "GSAP curveMode", color: "--series-3", options: { type: "linear", curveMode: true },
+      desc: "Linear anchors, polar handles." },
+    { id: "rotational", name: "GSAP rotational", color: "--series-4", options: { type: "rotational" },
+      desc: "Polar anchors around a moving origin, polar handles." },
+];
+
+// ---------- state ----------
+
+const state = { preset: 0, lambda: 0.5, playing: false, evaluators: {}, samples: {}, source: null, target: null, splitNote: {} };
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+function loadPreset(index) {
+    state.preset = index;
+    document.getElementById("scratch").replaceChildren();
+    const preset = PRESETS[index];
+    const [p, q, r] = preset.source(), [x, y] = preset.target();
+    state.source = curvesToRaw([p, q, r]);
+    state.target = curvesToRaw([x, y]);
+
+    const split = splitTarget(p, q, r, x, y);
+    state.splitNote.ours = `Splits target curve ${split.index + 1} at t = ${split.t.toFixed(2)}.`;
+    // GSAP's choice, replicated from _subdivideSegmentQty: largest chord, ties go to the last curve
+    const chords = [x, y].map(c => c.a.distanceTo(c.d) ** 2);
+    const gsapIndex = chords[1] >= chords[0] ? 1 : 0;
+    for (const id of ["linear", "curve", "rotational"]) state.splitNote[id] = `Splits target curve ${gsapIndex + 1} at t = 0.50.`;
+
+    state.evaluators = {
+        ours: lambda => curvesToRaw(blend2to3(p, q, r, x, y, lambda)),
+    };
+    for (const m of METHODS.slice(1)) state.evaluators[m.id] = gsapMethod(state.source, state.target, m.options);
+
+    // samples for the chart and the anchor paths
+    state.samples = {};
+    for (const m of METHODS) {
+        const evaluate = state.evaluators[m.id];
+        if (!evaluate) continue;
+        const list = [];
+        for (let i = 0; i <= 100; i++) {
+            const lambda = i / 100;
+            const raw = evaluate(lambda);
+            list.push({ lambda, kink: maxKink(raw), anchors: anchorsOf(raw) });
+        }
+        state.samples[m.id] = list;
+    }
+    fitView();
+    buildStatic();
+    buildChart();
+    buildTable();
+    render();
+}
+
+// ---------- panels ----------
+
+// Square view around the source, the target and every anchor path; u scales marks to it.
+function fitView() {
+    const xs = [], ys = [];
+    const add = raw => { for (let i = 0; i < raw.length; i += 2) { xs.push(raw[i]); ys.push(raw[i + 1]); } };
+    add(state.source); add(state.target);
+    for (const list of Object.values(state.samples)) for (const s of list) for (const [x, y] of s.anchors) { xs.push(x); ys.push(y); }
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const size = Math.max(x1 - x0, y1 - y0) * 1.12;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    state.view = `${cx - size / 2} ${cy - size / 2} ${size} ${size}`;
+    state.u = size / 400;
+    for (const m of METHODS) panels[m.id].svg.setAttribute("viewBox", state.view);
+}
+
+const panels = {};
+
+function el(tag, attrs = {}, parent) {
+    const node = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (parent) parent.appendChild(node);
+    return node;
+}
+
+function createPanels() {
+    const container = document.getElementById("panels");
+    for (const m of METHODS) {
+        const figure = document.createElement("figure");
+        const svg = el("svg", { viewBox: "0 0 400 400", role: "img", "aria-label": m.name });
+        const staticLayer = el("g", {}, svg), pathsLayer = el("g", {}, svg), dynamicLayer = el("g", {}, svg);
+        const caption = document.createElement("figcaption");
+        caption.innerHTML = `<div class="name"><span class="swatch" style="background:var(${m.color})"></span>${m.name}</div>
+            <div class="desc">${m.desc}</div><div class="desc split"></div><div class="stat"></div>`;
+        figure.append(svg, caption);
+        container.appendChild(figure);
+        panels[m.id] = { svg, staticLayer, pathsLayer, dynamicLayer, caption };
+    }
+}
+
+function buildStatic() {
+    for (const m of METHODS) {
+        const panel = panels[m.id];
+        panel.staticLayer.replaceChildren();
+        panel.pathsLayer.replaceChildren();
+        panel.caption.querySelector(".split").textContent = state.splitNote[m.id] ?? "";
+        const u = state.u;
+        el("path", { d: rawToD(state.source), fill: "none", stroke: css("--faint"), "stroke-width": 2 * u, "stroke-dasharray": `${6 * u} ${5 * u}` }, panel.staticLayer);
+        el("path", { d: rawToD(state.target), fill: "none", stroke: css("--faint"), "stroke-width": 2 * u }, panel.staticLayer);
+        const samples = state.samples[m.id];
+        if (!samples) continue;
+        // where the target joints end up, from the blend at lambda = 1
+        for (const [x, y] of samples.at(-1).anchors) {
+            el("circle", { cx: x, cy: y, r: 6 * u, fill: "none", stroke: css("--muted"), "stroke-width": 1.5 * u }, panel.staticLayer);
+        }
+        const count = samples[0].anchors.length;
+        for (let k = 0; k < count; k++) {
+            const points = samples.map(s => s.anchors[k].map(v => v.toFixed(2)).join(",")).join(" ");
+            el("polyline", { points, fill: "none", stroke: css("--muted"), "stroke-width": u, "stroke-dasharray": `${u} ${3 * u}` }, panel.pathsLayer);
+        }
+    }
+}
+
+function render() {
+    document.getElementById("lambda").value = state.lambda;
+    document.getElementById("lambdaValue").textContent = state.lambda.toFixed(2);
+    const showHandles = document.getElementById("showHandles").checked;
+    const showPaths = document.getElementById("showPaths").checked;
+    for (const m of METHODS) {
+        const panel = panels[m.id];
+        panel.dynamicLayer.replaceChildren();
+        panel.pathsLayer.style.display = showPaths ? "" : "none";
+        const evaluate = state.evaluators[m.id];
+        const stat = panel.caption.querySelector(".stat");
+        if (!evaluate) { stat.textContent = "GSAP not loaded."; continue; }
+        const raw = evaluate(state.lambda);
+        const g = panel.dynamicLayer, u = state.u;
+        el("path", { d: rawToD(raw), fill: "none", stroke: css(m.color), "stroke-width": 3 * u, "stroke-linejoin": "round" }, g);
+        if (showHandles) {
+            for (let i = 0; i + 6 < raw.length; i += 6) {
+                el("line", { x1: raw[i], y1: raw[i + 1], x2: raw[i + 2], y2: raw[i + 3], stroke: css("--handle"), "stroke-width": 1.2 * u }, g);
+                el("line", { x1: raw[i + 6], y1: raw[i + 7], x2: raw[i + 4], y2: raw[i + 5], stroke: css("--handle"), "stroke-width": 1.2 * u }, g);
+                el("circle", { cx: raw[i + 2], cy: raw[i + 3], r: 3.5 * u, fill: css("--surface"), stroke: css("--handle"), "stroke-width": 1.2 * u }, g);
+                el("circle", { cx: raw[i + 4], cy: raw[i + 5], r: 3.5 * u, fill: css("--surface"), stroke: css("--handle"), "stroke-width": 1.2 * u }, g);
+            }
+        }
+        for (const [x, y] of anchorsOf(raw)) el("rect", { x: x - 4 * u, y: y - 4 * u, width: 8 * u, height: 8 * u, rx: 1.5 * u, fill: css("--ink") }, g);
+        const list = joints(raw);
+        for (const j of list) {
+            if (j.kink === null || j.kink < 0.05) continue;
+            el("circle", { cx: j.x, cy: j.y, r: 11 * u, fill: "none", stroke: css("--ink"), "stroke-width": 1.5 * u }, g);
+            const t = el("text", { x: j.x + 14 * u, y: j.y - 10 * u, "font-size": 15 * u, "font-weight": 600, fill: css("--ink"),
+                stroke: css("--surface"), "stroke-width": 4 * u, "paint-order": "stroke" }, g);
+            t.textContent = `${j.kink.toFixed(1)}°`;
+        }
+        const worst = Math.max(0, ...list.map(j => j.kink ?? 0));
+        stat.innerHTML = `Largest kink: <b>${worst < 0.005 ? "0.00" : worst.toFixed(2)}°</b> over ${list.length} joints`;
+    }
+    updateChartMarker();
+}
+
+// ---------- chart ----------
+
+const CH = { w: 760, h: 280, left: 52, right: 150, top: 14, bottom: 40 };
+let chartParts = {};
+
+function niceMax(v) {
+    if (v <= 1) return 1;
+    const p = 10 ** Math.floor(Math.log10(v));
+    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+    return 10 * p;
+}
+
+function buildChart() {
+    const svg = document.getElementById("chart");
+    svg.replaceChildren();
+    CH.w = Math.max(520, Math.round(svg.getBoundingClientRect().width) || 760);
+    svg.setAttribute("viewBox", `0 0 ${CH.w} ${CH.h}`);
+    const present = METHODS.filter(m => state.samples[m.id]);
+    const ymax = niceMax(Math.max(...present.flatMap(m => state.samples[m.id].map(s => s.kink))) * 1.05);
+    const X = l => CH.left + l * (CH.w - CH.left - CH.right);
+    const Y = v => CH.h - CH.bottom - v / ymax * (CH.h - CH.top - CH.bottom);
+    chartParts = { X, Y, ymax };
+
+    for (let i = 0; i <= 4; i++) {
+        const v = ymax * i / 4, y = Y(v);
+        el("line", { x1: CH.left, x2: CH.w - CH.right, y1: y, y2: y, stroke: css("--grid"), "stroke-width": 1 }, svg);
+        const t = el("text", { x: CH.left - 8, y: y + 4, "text-anchor": "end" }, svg);
+        t.textContent = `${+v.toFixed(2)}°`;
+    }
+    for (const l of [0, 0.25, 0.5, 0.75, 1]) {
+        const t = el("text", { x: X(l), y: CH.h - CH.bottom + 18, "text-anchor": "middle" }, svg);
+        t.textContent = l;
+    }
+    el("line", { x1: CH.left, x2: CH.w - CH.right, y1: Y(0), y2: Y(0), stroke: css("--faint"), "stroke-width": 1 }, svg);
+    const xl = el("text", { x: (CH.left + CH.w - CH.right) / 2, y: CH.h - 4, "text-anchor": "middle" }, svg);
+    xl.textContent = "λ";
+
+    chartParts.marker = el("line", { y1: CH.top, y2: CH.h - CH.bottom, stroke: css("--muted"), "stroke-width": 1, "stroke-dasharray": "4 3" }, svg);
+    chartParts.cross = el("line", { y1: CH.top, y2: CH.h - CH.bottom, stroke: css("--muted"), "stroke-width": 1, visibility: "hidden" }, svg);
+
+    // draw ours last so it sits on top of curveMode when both are at zero
+    for (const m of [...present].reverse()) {
+        const points = state.samples[m.id].map(s => `${X(s.lambda).toFixed(1)},${Y(s.kink).toFixed(1)}`).join(" ");
+        el("polyline", { points, fill: "none", stroke: css(m.color), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    }
+
+    // direct labels at the right end, pushed apart so they never overlap
+    const labels = present.map(m => ({ m, y: Y(state.samples[m.id].at(-1).kink) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 15);
+    const overflow = labels.length ? labels.at(-1).y - (CH.h - CH.bottom) : 0;
+    if (overflow > 0) labels.forEach(l => l.y -= overflow);
+    for (const { m, y } of labels) {
+        el("line", { x1: CH.w - CH.right + 6, x2: CH.w - CH.right + 18, y1: y, y2: y, stroke: css(m.color), "stroke-width": 2 }, svg);
+        const t = el("text", { x: CH.w - CH.right + 22, y: y + 4, class: "label" }, svg);
+        t.textContent = m.name.replace("Ours: ", "");
+    }
+
+    const hit = el("rect", { x: CH.left, y: CH.top, width: CH.w - CH.left - CH.right, height: CH.h - CH.top - CH.bottom, fill: "transparent", style: "cursor:crosshair" }, svg);
+    hit.addEventListener("mousemove", e => showTooltip(e, svg));
+    hit.addEventListener("mouseleave", hideTooltip);
+    hit.addEventListener("click", e => { state.lambda = lambdaFromEvent(e, svg); stop(); render(); });
+    updateChartMarker();
+}
+
+function lambdaFromEvent(e, svg) {
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const local = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return Math.min(1, Math.max(0, (local.x - CH.left) / (CH.w - CH.left - CH.right)));
+}
+
+function showTooltip(e, svg) {
+    const lambda = Math.round(lambdaFromEvent(e, svg) * 100) / 100;
+    const x = chartParts.X(lambda);
+    chartParts.cross.setAttribute("x1", x); chartParts.cross.setAttribute("x2", x);
+    chartParts.cross.setAttribute("visibility", "visible");
+    const tip = document.getElementById("tooltip");
+    const rows = METHODS.filter(m => state.samples[m.id]).map(m => {
+        const v = state.samples[m.id][Math.round(lambda * 100)].kink;
+        return `<div class="row"><span class="swatch" style="background:var(${m.color})"></span>${m.name}: <b>${v.toFixed(2)}°</b></div>`;
+    }).join("");
+    tip.innerHTML = `<div>λ = ${lambda.toFixed(2)}</div>${rows}`;
+    tip.style.display = "block";
+    const card = tip.parentElement.getBoundingClientRect();
+    const left = e.clientX - card.left + 14;
+    tip.style.left = `${Math.min(left, card.width - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${e.clientY - card.top + 14}px`;
+}
+
+function hideTooltip() {
+    document.getElementById("tooltip").style.display = "none";
+    chartParts.cross?.setAttribute("visibility", "hidden");
+}
+
+function updateChartMarker() {
+    if (!chartParts.marker) return;
+    const x = chartParts.X(state.lambda);
+    chartParts.marker.setAttribute("x1", x); chartParts.marker.setAttribute("x2", x);
+}
+
+function buildTable() {
+    const present = METHODS.filter(m => state.samples[m.id]);
+    let html = `<tr><th>λ</th>${present.map(m => `<th>${m.name}</th>`).join("")}</tr>`;
+    for (let i = 0; i <= 100; i += 10) {
+        html += `<tr><td class="num">${(i / 100).toFixed(1)}</td>${present.map(m => `<td class="num">${state.samples[m.id][i].kink.toFixed(2)}°</td>`).join("")}</tr>`;
+    }
+    document.getElementById("kinkTable").innerHTML = html;
+}
+
+// ---------- controls ----------
+
+let frame = null, last = 0, direction = 1;
+function tick(now) {
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
+    state.lambda += direction * dt / 3; // 3 s per way
+    if (state.lambda >= 1) { state.lambda = 1; direction = -1; }
+    if (state.lambda <= 0) { state.lambda = 0; direction = 1; }
+    render();
+    frame = requestAnimationFrame(tick);
+}
+function stop() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = null; last = 0;
+    document.getElementById("play").textContent = "Play";
+}
+
+const select = document.getElementById("preset");
+PRESETS.forEach((p, i) => select.add(new Option(p.name, i)));
+select.addEventListener("change", () => loadPreset(+select.value));
+document.getElementById("lambda").addEventListener("input", e => { stop(); state.lambda = +e.target.value; render(); });
+document.getElementById("play").addEventListener("click", e => {
+    if (frame) { stop(); return; }
+    e.target.textContent = "Pause";
+    frame = requestAnimationFrame(tick);
+});
+for (const id of ["showHandles", "showPaths"]) document.getElementById(id).addEventListener("change", render);
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { buildChart(); }, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => loadPreset(state.preset));
+
+createPanels();
+// ?example=N opens example N (0-based) and ?lambda=L sets lambda, for links and screenshots
+const params = new URLSearchParams(location.search);
+const first = Math.min(PRESETS.length - 1, Math.max(0, +params.get("example") || 0));
+if (params.has("lambda")) state.lambda = Math.min(1, Math.max(0, +params.get("lambda")));
+select.value = first;
+loadPreset(first);
+</script>
+</body>
+</html>
